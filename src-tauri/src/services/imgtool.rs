@@ -186,8 +186,24 @@ pub async fn imgconv_run(
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (input, out, name, t0, quality, max_side, keep_meta);
-            Err("只支持 macOS".to_string())
+            let _ = keep_meta;
+            let info = super::media_compat::convert_image(&input, &out, &format, quality.min(100) as u8, max_side as usize)?;
+            Ok(ConvOut {
+                name,
+                src: input.to_string_lossy().into_owned(),
+                src_format: info.src_format,
+                src_bytes: size(&input),
+                src_w: info.src_w,
+                src_h: info.src_h,
+                frames: info.frames,
+                bytes: size(&out),
+                out: out.to_string_lossy().into_owned(),
+                format,
+                width: info.w,
+                height: info.h,
+                had_gps: info.had_gps,
+                ms: t0.elapsed().as_millis() as u64,
+            })
         }
     })
     .await
@@ -200,21 +216,8 @@ pub async fn imgconv_run(
 #[tauri::command]
 pub async fn imgtool_paste(app: AppHandle, tool: String) -> Result<String, String> {
     let dir = work_dir(&app, &tool)?;
-    #[cfg(target_os = "macos")]
-    {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(super::matte_mac::read_pasteboard(&dir));
-        })
-        .map_err(|e| e.to_string())?;
-        let p = rx.recv().map_err(|e| e.to_string())??;
-        Ok(p.to_string_lossy().into_owned())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = dir;
-        Err("只支持 macOS".into())
-    }
+    let p = super::media_compat::paste_image(&app, dir)?;
+    Ok(p.to_string_lossy().into_owned())
 }
 
 fn result_file(app: &AppHandle, tool: &str, file: &str) -> Result<PathBuf, String> {
@@ -248,18 +251,7 @@ pub fn imgtool_save(app: AppHandle, tool: String, file: String, name: String, su
 #[tauri::command]
 pub async fn imgtool_copy(app: AppHandle, tool: String, file: String) -> Result<(), String> {
     let p = result_file(&app, &tool, &file)?;
-    #[cfg(target_os = "macos")]
-    {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(super::collector_mac::copy_files(&[p]));
-        })
-        .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())??;
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = p;
-    Ok(())
+    super::media_compat::copy_files(&app, vec![p])
 }
 
 #[tauri::command]

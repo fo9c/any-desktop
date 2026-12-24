@@ -605,10 +605,9 @@ async fn prefetch(app: AppHandle, v: Video) {
         async { if let Some(u) = &a { let _ = fetch_small(u, &avatar).await; } }
     );
     let _ = (r1, r2);
-    #[cfg(target_os = "macos")]
     if !dir.join("palette.json").is_file() && cover.is_file() {
         let t = cover.clone();
-        if let Ok(Some(colors)) = tauri::async_runtime::spawn_blocking(move || super::collector_mac::palette(&t)).await {
+        if let Ok(Some(colors)) = tauri::async_runtime::spawn_blocking(move || super::media_compat::palette(&t)).await {
             let _ = fs::write(dir.join("palette.json"), serde_json::to_vec(&colors).unwrap_or_default());
         }
     }
@@ -741,16 +740,7 @@ pub async fn bili_save(app: AppHandle, video: Video) -> Result<SavedFile, String
 #[tauri::command]
 pub async fn bili_copy(app: AppHandle, video: Video) -> Result<(), String> {
     let path = ready_file(&app, &video).await?;
-    #[cfg(target_os = "macos")]
-    {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(super::collector_mac::copy_files(&[path]));
-        })
-        .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())??;
-    }
-    Ok(())
+    super::media_compat::copy_files(&app, vec![path])
 }
 
 // ---------- 最近列表 ----------

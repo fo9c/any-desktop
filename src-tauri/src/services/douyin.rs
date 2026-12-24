@@ -605,11 +605,10 @@ async fn prefetch(app: AppHandle, w: Work) {
     if w.kind == "note" {
         let _ = materialize(&app, &w, 0, true).await;
     }
-    #[cfg(target_os = "macos")]
     {
         let src = if w.kind == "video" { cover.clone() } else { item_path(&app, &w, 0) };
         if !dir.join("palette.json").is_file() && src.is_file() {
-            if let Ok(Some(colors)) = tauri::async_runtime::spawn_blocking(move || super::collector_mac::palette(&src)).await {
+            if let Ok(Some(colors)) = tauri::async_runtime::spawn_blocking(move || super::media_compat::palette(&src)).await {
                 let _ = fs::write(dir.join("palette.json"), serde_json::to_vec(&colors).unwrap_or_default());
             }
         }
@@ -762,24 +761,14 @@ pub async fn douyin_save(app: AppHandle, work: Work, indices: Vec<usize>) -> Res
     files.iter().map(|f| save_to_downloads(&app, f)).collect()
 }
 
-#[cfg(target_os = "macos")]
 fn copy_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<(), String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(super::collector_mac::copy_files(&paths));
-    })
-    .map_err(|e| e.to_string())?;
-    rx.recv().map_err(|e| e.to_string())?
+    super::media_compat::copy_files(app, paths)
 }
 
 #[tauri::command]
 pub async fn douyin_copy(app: AppHandle, work: Work, indices: Vec<usize>) -> Result<(), String> {
     let files = ready_files(&app, &work, &indices).await?;
-    #[cfg(target_os = "macos")]
-    copy_paths(&app, files)?;
-    #[cfg(not(target_os = "macos"))]
-    let _ = files;
-    Ok(())
+    copy_paths(&app, files)
 }
 
 async fn ready_music(app: &AppHandle, w: &Work) -> Result<PathBuf, String> {
@@ -806,9 +795,7 @@ pub async fn douyin_save_music(app: AppHandle, work: Work) -> Result<SavedFile, 
 #[tauri::command]
 pub async fn douyin_copy_music(app: AppHandle, work: Work) -> Result<(), String> {
     let p = ready_music(&app, &work).await?;
-    #[cfg(target_os = "macos")]
-    copy_paths(&app, vec![p])?;
-    Ok(())
+    copy_paths(&app, vec![p])
 }
 
 // ---------- 最近列表 ----------

@@ -25,7 +25,7 @@ fn show_main_window(app: AppHandle) {
     show_main(&app);
 }
 
-/// 菜单栏小窗口：原生面板，开关和过渡动画见 services/tray_panel.rs
+/// 菜单栏小窗口：macOS 用原生面板（tray_panel.rs）；Windows/Linux 用 Tauri 定位弹窗
 fn toggle_tray_window(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     if services::tray_panel::is_open() {
@@ -33,11 +33,26 @@ fn toggle_tray_window(app: &AppHandle) {
     } else {
         services::tray_panel::show(app);
     }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(w) = app.get_webview_window("tray") {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            use tauri_plugin_positioner::{Position, WindowExt};
+            let _ = w.move_window(Position::TrayCenter);
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
 }
 
 fn hide_tray(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     services::tray_panel::hide(app);
+    #[cfg(not(target_os = "macos"))]
+    if let Some(w) = app.get_webview_window("tray") {
+        let _ = w.hide();
+    }
 }
 
 /// 初始化数据根目录、数据库、注册表，并启动清理任务。
@@ -189,6 +204,7 @@ pub fn run() {
             lan::lan_send_text,
             lan::lan_send_files,
             lan::lan_send_bytes,
+            lan::lan_send_clipboard,
             lan::lan_respond_transfer,
             lan::lan_open_transfer_file,
             lan::lan_reveal_transfer_file,
@@ -200,12 +216,18 @@ pub fn run() {
             netwatch::start(app.handle());
             lan::start(app.handle());
 
-            // 主窗口毛玻璃（Sidebar 材质）
+            // 主窗口毛玻璃（macOS Sidebar / Windows 11 Mica）
             #[cfg(target_os = "macos")]
             if let Some(main) = app.get_webview_window("main") {
                 use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
                 apply_vibrancy(&main, NSVisualEffectMaterial::Sidebar, None, None)
                     .expect("apply_vibrancy 仅支持 macOS");
+            }
+            #[cfg(target_os = "windows")]
+            if let Some(main) = app.get_webview_window("main") {
+                if window_vibrancy::apply_mica(&main, None).is_err() {
+                    let _ = window_vibrancy::apply_acrylic(&main, None);
+                }
             }
             // 菜单栏小窗口：换成原生面板 + 系统菜单的毛玻璃材质（圆角 12，始终保持激活态的颜色）
             #[cfg(target_os = "macos")]
@@ -253,12 +275,14 @@ pub fn run() {
                 api.prevent_close();
                 let _ = window.hide();
             }
-            // 托盘小窗口失焦自动收起；鼠标正在菜单栏图标上时交给图标的点击处理，避免「先收起又被点开」
+            // 托盘小窗口失焦自动收起；macOS 鼠标正在菜单栏图标上时交给图标点击处理，避免「先收起又被点开」
             ("tray", WindowEvent::Focused(false)) => {
                 #[cfg(target_os = "macos")]
                 if !services::tray_panel::cursor_on_tray(window.app_handle()) {
                     hide_tray(window.app_handle());
                 }
+                #[cfg(not(target_os = "macos"))]
+                hide_tray(window.app_handle());
             }
             _ => {}
         })

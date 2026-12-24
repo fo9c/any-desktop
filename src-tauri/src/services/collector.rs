@@ -517,10 +517,9 @@ async fn prefetch(app: AppHandle, post: Post) {
             let _ = h.await;
         }
     }
-    #[cfg(target_os = "macos")]
     if !dir.join("palette.json").is_file() {
         let t = thumb_path(&dir, 0);
-        if let Ok(Some(colors)) = tauri::async_runtime::spawn_blocking(move || super::collector_mac::palette(&t)).await {
+        if let Ok(Some(colors)) = tauri::async_runtime::spawn_blocking(move || super::media_compat::palette(&t)).await {
             let _ = fs::write(dir.join("palette.json"), serde_json::to_vec(&colors).unwrap_or_default());
         }
     }
@@ -710,15 +709,7 @@ pub async fn collector_save(app: AppHandle, post: Post, indices: Vec<usize>) -> 
 pub async fn collector_copy(app: AppHandle, post: Post, indices: Vec<usize>) -> Result<usize, String> {
     let paths = ready_files(&app, &post, &indices).await?;
     let n = paths.len();
-    #[cfg(target_os = "macos")]
-    {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(super::collector_mac::copy_files(&paths));
-        })
-        .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())??;
-    }
+    super::media_compat::copy_files(&app, paths)?;
     Ok(n)
 }
 

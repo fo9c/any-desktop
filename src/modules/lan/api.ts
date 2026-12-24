@@ -54,6 +54,8 @@ export interface TransferView {
   name: string;
   text: string | null;
   path: string | null;
+  preview_path?: string | null;
+  is_image?: boolean;
   size: number;
   transferred: number;
   speed_bps?: number | null;
@@ -87,6 +89,7 @@ export const lanApi = {
   sendFiles: (peerId: string, paths: string[]) => invoke<TransferView[]>("lan_send_files", { peerId, paths }),
   sendBytes: (peerId: string, fileName: string, dataB64: string) =>
     invoke<TransferView>("lan_send_bytes", { peerId, fileName, dataB64 }),
+  sendClipboard: (peerId: string) => invoke<TransferView[]>("lan_send_clipboard", { peerId }),
   respondTransfer: (transferId: string, accept: boolean) => invoke<void>("lan_respond_transfer", { transferId, accept }),
   openFile: (transferId: string) => invoke<void>("lan_open_transfer_file", { transferId }),
   revealFile: (transferId: string) => invoke<void>("lan_reveal_transfer_file", { transferId }),

@@ -12,6 +12,7 @@ pub mod data_admin;
 pub mod http;
 pub mod lan;
 pub mod license;
+pub mod media_compat;
 pub mod modules;
 pub mod monitor;
 pub mod netwatch;

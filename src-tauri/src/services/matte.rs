@@ -219,21 +219,8 @@ fn process(_: &Path, _: &Path, _: Option<&str>, _: String, _: Instant) -> Result
 pub async fn matte_paste(app: AppHandle) -> Result<String, String> {
     let dir = work_dir(&app);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    #[cfg(target_os = "macos")]
-    {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(super::matte_mac::read_pasteboard(&dir));
-        })
-        .map_err(|e| e.to_string())?;
-        let p = rx.recv().map_err(|e| e.to_string())??;
-        Ok(p.to_string_lossy().into_owned())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = dir;
-        Err("只支持 macOS".into())
-    }
+    let p = super::media_compat::paste_image(&app, dir)?;
+    Ok(p.to_string_lossy().into_owned())
 }
 
 /// 结果文件必须在工作目录里（防止界面传别的路径进来）
@@ -267,18 +254,7 @@ pub fn matte_save(app: AppHandle, file: String, name: String) -> Result<String, 
 #[tauri::command]
 pub async fn matte_copy(app: AppHandle, file: String) -> Result<(), String> {
     let p = result_file(&app, &file)?;
-    #[cfg(target_os = "macos")]
-    {
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(super::collector_mac::copy_files(&[p]));
-        })
-        .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())??;
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = p;
-    Ok(())
+    super::media_compat::copy_files(&app, vec![p])
 }
 
 /// 关掉结果时清空工作目录

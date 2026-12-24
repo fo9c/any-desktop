@@ -1013,22 +1013,20 @@ fn attach_one(path: &str) -> Result<Attachment, String> {
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string());
     let ext = ext_of(p);
     if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif" | "bmp" | "tif" | "tiff") {
+        use base64::{engine::general_purpose::STANDARD, Engine};
         #[cfg(target_os = "macos")]
-        {
-            use base64::{engine::general_purpose::STANDARD, Engine};
-            let (jpeg, w, h) = super::ask_mac::image_to_jpeg(p, MAX_IMAGE_SIDE, 0.85)?;
-            return Ok(Attachment {
-                kind: "image".into(),
-                name,
-                data_url: Some(format!("data:image/jpeg;base64,{}", STANDARD.encode(&jpeg))),
-                width: Some(w),
-                height: Some(h),
-                bytes: Some(jpeg.len()),
-                ..Default::default()
-            });
-        }
+        let (jpeg, w, h) = super::ask_mac::image_to_jpeg(p, MAX_IMAGE_SIDE, 0.85)?;
         #[cfg(not(target_os = "macos"))]
-        return Err("暂不支持这种图片".into());
+        let (jpeg, w, h) = super::media_compat::image_to_jpeg(p, MAX_IMAGE_SIDE, 85)?;
+        return Ok(Attachment {
+            kind: "image".into(),
+            name,
+            data_url: Some(format!("data:image/jpeg;base64,{}", STANDARD.encode(&jpeg))),
+            width: Some(w),
+            height: Some(h),
+            bytes: Some(jpeg.len()),
+            ..Default::default()
+        });
     }
     let raw = match ext.as_str() {
         "pdf" => {

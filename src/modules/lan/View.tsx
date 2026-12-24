@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -157,14 +158,18 @@ export default function LanView({ module }: { module: ModuleDef }) {
       const tag = (document.activeElement?.tagName ?? "").toUpperCase();
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       const pastedText = dt.getData("text/plain").trim();
-      if (!pastedText) return;
       e.preventDefault();
       if (!selectedId) {
         flash("err", "还没有已连接的设备，请先连接一次");
         return;
       }
       setNotice(null);
-      void lanApi.sendText(selectedId, pastedText).catch((err) => flash("err", `发送失败：${err}`));
+      if (pastedText) {
+        void lanApi.sendText(selectedId, pastedText).catch((err) => flash("err", `发送失败：${err}`));
+      } else {
+        // 兜底：从系统剪贴板直接读复制的图片或文件（解决访达 / 资源管理器复制文件后 WebView paste 为空的问题）
+        void lanApi.sendClipboard(selectedId).catch((err) => flash("err", String(err)));
+      }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -308,16 +313,14 @@ export default function LanView({ module }: { module: ModuleDef }) {
       flash("err", "先在上方选中一台设备");
       return;
     }
-    const clip = ((await readText().catch(() => "")) ?? "").trim();
-    if (!clip) {
-      flash("info", "剪贴板里没有文字");
-      return;
-    }
+    setBusy(true);
     setNotice(null);
     try {
-      await lanApi.sendText(selectedId, clip);
+      await lanApi.sendClipboard(selectedId);
     } catch (err) {
       flash("err", `发送失败：${err}`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -721,7 +724,7 @@ export default function LanView({ module }: { module: ModuleDef }) {
               />
               <button
                 type="button"
-                title="一键发送剪贴板内容"
+                title="一键发送剪贴板（支持截图、复制的文件或文字）"
                 disabled={!selectedId || busy}
                 onClick={() => void sendClipboardNow()}
                 className="lan-tool-btn"
@@ -777,6 +780,56 @@ function TransferBubble({
               <button type="button" onClick={() => onRespond(false)} className="lan-mini-btn">
                 拒绝
               </button>
+            </div>
+          )}
+        </div>
+      ) : item.is_image && item.preview_path ? (
+        <div className="lan-img-bubble">
+          <button
+            type="button"
+            className="lan-img-wrap"
+            title={item.path ? "点击打开原图" : item.name}
+            onClick={() => item.path && onOpen()}
+          >
+            <img src={convertFileSrc(item.preview_path, "xcache")} alt={item.name} draggable={false} />
+          </button>
+          <div className="lan-img-bar">
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {formatBytes(item.size)}
+              {item.status === "transferring"
+                ? ` · ${pct}%${item.speed_bps ? ` · ${formatSpeed(item.speed_bps)}` : ""}`
+                : item.status === "done" && item.speed_bps
+                  ? ` · ${formatSpeed(item.speed_bps)}`
+                  : item.status === "failed"
+                    ? ` · ${item.error || "失败"}`
+                    : ""}
+            </span>
+            <div className="lan-file-actions">
+              {item.direction === "receive" && item.status === "pending" && (
+                <>
+                  <button type="button" onClick={() => onRespond(true)} className="lan-mini-btn primary">
+                    接收
+                  </button>
+                  <button type="button" onClick={() => onRespond(false)} className="lan-mini-btn">
+                    拒绝
+                  </button>
+                </>
+              )}
+              {item.direction === "receive" && item.status === "done" && item.path && (
+                <>
+                  <button type="button" onClick={onOpen} className="lan-mini-btn">
+                    打开
+                  </button>
+                  <button type="button" title="在文件夹中定位" onClick={onReveal} className="lan-mini-btn icon">
+                    <FolderOpen size={13} />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          {item.status === "transferring" && (
+            <div className="lan-progress">
+              <div style={{ width: `${pct}%` }} />
             </div>
           )}
         </div>

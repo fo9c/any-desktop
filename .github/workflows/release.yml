@@ -6,19 +6,24 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
 jobs:
-  publish-tauri:
+  build:
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         include:
           - platform: macos-latest
+            name: macos
             args: "--bundles app"
           - platform: windows-latest
+            name: windows
             args: "--bundles nsis"
 
     runs-on: ${{ matrix.platform }}
@@ -48,40 +53,103 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and upload draft Tauri release
-        uses: tauri-apps/tauri-action@v0
+      - name: Build signed Tauri bundle
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        with:
-          tagName: v__VERSION__
-          releaseName: "Any v__VERSION__"
-          releaseBody: "macOS 与 Windows 安装包（支持应用内自动更新）。"
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: true
-          args: ${{ matrix.args }}
+        run: pnpm tauri build ${{ matrix.args }}
 
-  finalize-release:
-    needs: publish-tauri
+      - name: Collect updater artifacts
+        shell: bash
+        run: |
+          mkdir -p release-out
+          if [ "${{ matrix.name }}" = "macos" ]; then
+            cp src-tauri/target/release/bundle/macos/*.app.tar.gz release-out/Any_aarch64.app.tar.gz
+            cp src-tauri/target/release/bundle/macos/*.app.tar.gz.sig release-out/Any_aarch64.app.tar.gz.sig
+          else
+            cp src-tauri/target/release/bundle/nsis/*-setup.exe release-out/
+            cp src-tauri/target/release/bundle/nsis/*-setup.exe.sig release-out/
+          fi
+          ls -la release-out
+
+      - name: Upload platform artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: release-out/*
+          retention-days: 1
+
+  publish-release:
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Publish dual-platform release and prune old releases
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Generate unified latest.json and publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
-          echo "Publishing ${TAG} (macOS + Windows ready)..."
-          gh release edit "${TAG}" --draft=false --latest
+          REPO="${GITHUB_REPOSITORY}"
+          ls -la dist-artifacts
 
-          # 只保留最近 2 个正式版本，清理更早版本的构建副产物（保留 Git Tag）
-          OLD_TAGS=$(gh release list --limit 20 --json tagName,isDraft --jq '[.[] | select(.isDraft == false) | .tagName][2:] | .[]')
+          VERSION="${VERSION}" TAG="${TAG}" REPO="${REPO}" node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const dir = "dist-artifacts";
+            const files = fs.readdirSync(dir);
+            const version = process.env.VERSION;
+            const tag = process.env.TAG;
+            const repo = process.env.REPO;
+            const base = `https://github.com/${repo}/releases/download/${tag}`;
+            const macPkg = files.find((f) => f.endsWith(".app.tar.gz"));
+            const winPkg = files.find((f) => f.endsWith("-setup.exe"));
+            if (!macPkg || !winPkg) {
+              throw new Error(`Missing platform bundle: mac=${macPkg}, win=${winPkg}`);
+            }
+            const macSig = fs.readFileSync(path.join(dir, macPkg + ".sig"), "utf8").trim();
+            const winSig = fs.readFileSync(path.join(dir, winPkg + ".sig"), "utf8").trim();
+            const latest = {
+              version,
+              notes: "macOS 与 Windows 同步更新（支持应用内自动更新）。",
+              pub_date: new Date().toISOString(),
+              platforms: {
+                "darwin-aarch64": { signature: macSig, url: `${base}/${macPkg}` },
+                "darwin-aarch64-app": { signature: macSig, url: `${base}/${macPkg}` },
+                "windows-x86_64": { signature: winSig, url: `${base}/${winPkg}` },
+                "windows-x86_64-nsis": { signature: winSig, url: `${base}/${winPkg}` },
+              },
+            };
+            fs.writeFileSync(path.join(dir, "latest.json"), JSON.stringify(latest, null, 2));
+          '
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist-artifacts/* --clobber
+            gh release edit "${TAG}" --draft=false --latest --title "Any ${TAG}"
+          else
+            gh release create "${TAG}" dist-artifacts/* \
+              --title "Any ${TAG}" \
+              --notes "macOS 与 Windows 同步安装包（支持应用内自动更新）。" \
+              --latest
+          fi
+
+          # 只保留最近 2 个正式 Release，自动清理更早版本的安装包与旧草稿
+          OLD_TAGS=$(gh release list --limit 30 --json tagName,isDraft --jq '[.[] | select(.isDraft == false) | .tagName][2:] | .[]')
           for old in $OLD_TAGS; do
             echo "Pruning old release ${old}..."
             gh release delete "${old}" --yes || true
+          done
+          DRAFTS=$(gh release list --limit 30 --json tagName,isDraft --jq '.[] | select(.isDraft == true) | .tagName')
+          for d in $DRAFTS; do
+            echo "Pruning stale draft ${d}..."
+            gh release delete "${d}" --yes || true
           done

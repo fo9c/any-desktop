@@ -165,7 +165,36 @@ fn read_platform_uuid() -> Result<String, String> {
     Ok(rest[..rest.find('"').ok_or("无法读取本机 ID")?].to_string())
 }
 
-/// 本机设备 ID（WO-MAC-1-…），进程内缓存。
+#[cfg(target_os = "windows")]
+fn read_windows_machine_guid() -> Result<String, String> {
+    let out = std::process::Command::new("reg")
+        .args(["query", r"HKLM\SOFTWARE\Microsoft\Cryptography", "/v", "MachineGuid"])
+        .output()
+        .map_err(|_| "无法读取本机 ID".to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        if line.contains("MachineGuid") {
+            if let Some(val) = line.split_whitespace().last() {
+                return Ok(val.trim().to_string());
+            }
+        }
+    }
+    Err("无法读取本机 ID".into())
+}
+
+#[cfg(target_os = "windows")]
+fn windows_device_id_from_guid(raw: &str) -> Result<String, String> {
+    let uuid = raw.trim().to_lowercase();
+    let digits = uuid.replace('-', "");
+    if !is_uuid(&uuid) || digits.chars().all(|c| c == '0') || digits.chars().all(|c| c == 'f') {
+        return Err("无法读取本机 ID".into());
+    }
+    let hash = Sha256::digest(format!("whaleops-device-v1\nwin32\n{uuid}").as_bytes());
+    let hex: String = hash.iter().map(|b| format!("{b:02X}")).collect();
+    Ok(format!("WO-WIN-1-{hex}"))
+}
+
+/// 本机设备 ID（WO-MAC-1-… / WO-WIN-1-…），进程内缓存。
 #[tauri::command]
 pub fn license_local_device_id() -> Result<String, String> {
     static ID: OnceLock<String> = OnceLock::new();
@@ -177,7 +206,12 @@ pub fn license_local_device_id() -> Result<String, String> {
         let id = device_id_from_uuid(&read_platform_uuid()?)?;
         Ok(ID.get_or_init(|| id).clone())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let id = windows_device_id_from_guid(&read_windows_machine_guid()?)?;
+        Ok(ID.get_or_init(|| id).clone())
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     Err("当前系统暂不支持读取本机 ID".into())
 }
 

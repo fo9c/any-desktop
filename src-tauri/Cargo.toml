@@ -1,6 +1,6 @@
 [package]
 name = "gongjutai"
-version = "0.32.4"
+version = "0.33.0"
 description = "Any"
 edition = "2021"
 
@@ -35,6 +35,8 @@ libc = "0.2"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 webp-animation = "0.10"
 getrandom = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+arboard = "3"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 

@@ -35,6 +35,82 @@ const OFFER_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const CHUNK_SIZE: usize = 512 * 1024;
 const MAX_TRANSFERS: usize = 100;
+const MAX_PREVIEW_BYTES: u64 = 15 * 1024 * 1024;
+const MAX_PREVIEWS: usize = 30;
+
+fn is_image_name(name: &str) -> bool {
+    matches!(
+        Path::new(name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp")
+    )
+}
+
+fn preview_ext(name: &str) -> &str {
+    match Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("jpg" | "jpeg") => "jpg",
+        Some("webp") => "webp",
+        Some("gif") => "gif",
+        Some("bmp") => "bmp",
+        _ => "png",
+    }
+}
+
+fn prune_previews(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<(std::time::SystemTime, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let m = e.metadata().ok()?;
+            m.is_file().then(|| (m.modified().unwrap_or(std::time::UNIX_EPOCH), p))
+        })
+        .collect();
+    if entries.len() <= MAX_PREVIEWS {
+        return;
+    }
+    let drop_n = entries.len().saturating_sub(MAX_PREVIEWS);
+    entries.sort_by_key(|(t, _)| *t);
+    for (_, p) in entries.into_iter().take(drop_n) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+fn save_preview_from_bytes(paths: &Paths, tid: &str, name: &str, bytes: &[u8]) -> Option<String> {
+    if !is_image_name(name) || bytes.len() as u64 > MAX_PREVIEW_BYTES {
+        return None;
+    }
+    let dir = paths.cache.join("lan_preview");
+    std::fs::create_dir_all(&dir).ok()?;
+    let dest = dir.join(format!("{tid}.{}", preview_ext(name)));
+    std::fs::write(&dest, bytes).ok()?;
+    prune_previews(&dir);
+    Some(dest.to_string_lossy().into_owned())
+}
+
+fn save_preview_from_file(paths: &Paths, tid: &str, name: &str, src: &Path) -> Option<String> {
+    if !is_image_name(name) {
+        return None;
+    }
+    let len = std::fs::metadata(src).ok()?.len();
+    if len == 0 || len > MAX_PREVIEW_BYTES {
+        return None;
+    }
+    let dir = paths.cache.join("lan_preview");
+    std::fs::create_dir_all(&dir).ok()?;
+    let dest = dir.join(format!("{tid}.{}", preview_ext(name)));
+    std::fs::copy(src, &dest).ok()?;
+    prune_previews(&dir);
+    Some(dest.to_string_lossy().into_owned())
+}
 
 fn current_os() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -307,6 +383,8 @@ pub struct TransferView {
     pub name: String,      // 文件名，或文本标题
     pub text: Option<String>,
     pub path: Option<String>,
+    pub preview_path: Option<String>,
+    pub is_image: bool,
     pub size: u64,
     pub transferred: u64,
     pub speed_bps: Option<u64>,
@@ -991,6 +1069,8 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 name: preview,
                 text: Some(hdr.text.clone()),
                 path: None,
+                preview_path: None,
+                is_image: false,
                 size: hdr.text.len() as u64,
                 transferred: 0,
                 speed_bps: None,
@@ -1036,6 +1116,7 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
             };
             let tid = if hdr.transfer_id.is_empty() { random_hex(8) } else { hdr.transfer_id };
             let clean_name = sanitize_filename(&hdr.file_name);
+            let is_img = is_image_name(&clean_name);
             let mut item = TransferView {
                 id: tid.clone(),
                 direction: "receive".into(),
@@ -1045,6 +1126,8 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 name: clean_name.clone(),
                 text: None,
                 path: None,
+                preview_path: None,
+                is_image: is_img,
                 size: hdr.size,
                 transferred: 0,
                 speed_bps: None,
@@ -1166,6 +1249,10 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
             }
             item.path = Some(dest.to_string_lossy().into_owned());
             item.name = dest.file_name().and_then(|s| s.to_str()).unwrap_or(&clean_name).to_string();
+            if is_img {
+                let paths = app.state::<Paths>();
+                item.preview_path = save_preview_from_file(&paths, &tid, &item.name, &dest);
+            }
             upsert_transfer(&app, &lan, item, true);
             let _ = write_json_line(reader.get_mut(), &WireReply { ok: true, accepted: true, message: "已保存".into(), ..empty_reply() }).await;
             Ok(())
@@ -1400,6 +1487,8 @@ pub async fn lan_send_text(app: AppHandle, lan: State<'_, LanState>, peer_id: St
         name: preview,
         text: Some(text.clone()),
         path: None,
+        preview_path: None,
+        is_image: false,
         size: text.len() as u64,
         transferred: 0,
         speed_bps: None,
@@ -1508,6 +1597,13 @@ async fn send_one_bytes<R: Runtime>(
     let size = bytes.len() as u64;
     let sha256 = sha256_hex(&bytes);
     let tid = random_hex(8);
+    let is_img = is_image_name(&file_name);
+    let preview_path = if is_img {
+        let paths = app.state::<Paths>();
+        save_preview_from_bytes(&paths, &tid, &file_name, &bytes)
+    } else {
+        None
+    };
     let key = id.signing_key()?;
     let sig = sign_message(&key, &format!("file:{}:{tid}:{file_name}:{size}:{sha256}", id.device_id));
     let mut item = TransferView {
@@ -1519,6 +1615,8 @@ async fn send_one_bytes<R: Runtime>(
         name: file_name.clone(),
         text: None,
         path: None,
+        preview_path,
+        is_image: is_img,
         size,
         transferred: 0,
         speed_bps: None,
@@ -1629,6 +1727,13 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
     let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file").to_string();
     let (size, sha256) = file_sha256(path).await?;
     let tid = random_hex(8);
+    let is_img = is_image_name(&file_name);
+    let preview_path = if is_img {
+        let paths = app.state::<Paths>();
+        save_preview_from_file(&paths, &tid, &file_name, path)
+    } else {
+        None
+    };
     let key = id.signing_key()?;
     let sig = sign_message(&key, &format!("file:{}:{tid}:{file_name}:{size}:{sha256}", id.device_id));
     let mut item = TransferView {
@@ -1640,6 +1745,8 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
         name: file_name.clone(),
         text: None,
         path: Some(path.to_string_lossy().into_owned()),
+        preview_path,
+        is_image: is_img,
         size,
         transferred: 0,
         speed_bps: None,
@@ -1747,6 +1854,47 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
     }
     upsert_transfer(app, lan, item.clone(), true);
     Ok(item)
+}
+
+#[tauri::command]
+pub async fn lan_send_clipboard(app: AppHandle, paths: State<'_, Paths>, lan: State<'_, LanState>, peer_id: String) -> Result<Vec<TransferView>, String> {
+    // 1. 优先检查系统剪贴板里的文件列表（Windows 资源管理器复制的文件）
+    #[cfg(target_os = "windows")]
+    {
+        let files = super::media_compat::read_clipboard_files_win();
+        if !files.is_empty() {
+            let mut out = Vec::with_capacity(files.len());
+            for p in files {
+                out.push(send_one_file(&app, &lan, &peer_id, &p).await?);
+            }
+            return Ok(out);
+        }
+    }
+
+    // 2. 检查系统剪贴板里的图片（截图 / 网页图片 / macOS 访达复制的图片文件）
+    let tmp_dir = paths.tmp.join("lan_clip");
+    if let Ok(img_path) = super::media_compat::paste_image(&app, tmp_dir.clone()) {
+        let is_tmp = img_path.starts_with(&tmp_dir);
+        let res = if is_tmp {
+            let bytes = std::fs::read(&img_path).map_err(|e| format!("读取剪贴板图片失败：{e}"))?;
+            let _ = std::fs::remove_file(&img_path);
+            let name = format!("截图-{}.png", storage::local_time("%H%M%S"));
+            send_one_bytes(&app, &lan, &peer_id, &name, bytes).await
+        } else {
+            send_one_file(&app, &lan, &peer_id, &img_path).await
+        }?;
+        return Ok(vec![res]);
+    }
+
+    // 3. 回退到纯文本
+    let text = arboard::Clipboard::new()
+        .ok()
+        .and_then(|mut cb| cb.get_text().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "剪贴板里没有图片、文件或文字".to_string())?;
+    let item = lan_send_text(app, lan, peer_id, text).await?;
+    Ok(vec![item])
 }
 
 #[tauri::command]
