@@ -322,7 +322,7 @@ pub fn ledger_list(db: State<'_, Db>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn ledger_account_save(db: State<'_, Db>, acc: AccountInput) -> Result<Account, String> {
+pub fn ledger_account_save(app: tauri::AppHandle, db: State<'_, Db>, acc: AccountInput) -> Result<Account, String> {
     let name = clip(&acc.name);
     if name.is_empty() {
         return Err("平台名称不能为空".into());
@@ -361,7 +361,9 @@ pub fn ledger_account_save(db: State<'_, Db>, acc: AccountInput) -> Result<Accou
         tx.execute("INSERT OR IGNORE INTO ledger_links(account_id, ident_id, backup) SELECT ?1, id, ?3 FROM ledger_ids WHERE id = ?2", params![id, i, b]).map_err(err)?;
     }
     tx.commit().map_err(err)?;
-    accounts(&conn).map_err(err)?.into_iter().find(|a| a.id == id).ok_or_else(|| "保存失败".into())
+    let saved = accounts(&conn).map_err(err)?.into_iter().find(|a| a.id == id).ok_or_else(|| "保存失败".to_string())?;
+    super::lan::notify_local_data_changed(&app, "ledger");
+    Ok(saved)
 }
 
 /// 拖动排序后整体写回：按给定先后重新编号，并顺带改分组（拖到别的分组里）
@@ -372,32 +374,38 @@ pub struct OrderItem {
 }
 
 #[tauri::command]
-pub fn ledger_account_order(db: State<'_, Db>, items: Vec<OrderItem>) -> Result<Vec<Account>, String> {
+pub fn ledger_account_order(app: tauri::AppHandle, db: State<'_, Db>, items: Vec<OrderItem>) -> Result<Vec<Account>, String> {
     if items.len() as i64 > MAX_ACCOUNTS {
         return Err("账号太多".into());
     }
     let mut conn = db.0.lock().map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
+    let ts = now_ms();
     for (n, it) in items.iter().enumerate() {
-        tx.execute("UPDATE ledger_accounts SET sort = ?1, grp = ?2 WHERE id = ?3", params![n as i64, clip(&it.group), it.id]).map_err(err)?;
+        tx.execute("UPDATE ledger_accounts SET sort = ?1, grp = ?2, updated_ts = ?4 WHERE id = ?3", params![n as i64, clip(&it.group), it.id, ts]).map_err(err)?;
     }
     tx.commit().map_err(err)?;
-    accounts(&conn).map_err(err)
+    let list = accounts(&conn).map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "ledger");
+    Ok(list)
 }
 
 /// 右栏拖动排序后整体写回（别名跟着主地址，前端按显示顺序给全部 id）
 #[tauri::command]
-pub fn ledger_ident_order(db: State<'_, Db>, ids: Vec<i64>) -> Result<Vec<Ident>, String> {
+pub fn ledger_ident_order(app: tauri::AppHandle, db: State<'_, Db>, ids: Vec<i64>) -> Result<Vec<Ident>, String> {
     if ids.len() as i64 > MAX_IDENTS {
         return Err("条目太多".into());
     }
     let mut conn = db.0.lock().map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
+    let ts = now_ms();
     for (n, id) in ids.iter().enumerate() {
-        tx.execute("UPDATE ledger_ids SET sort = ?1 WHERE id = ?2", params![n as i64, id]).map_err(err)?;
+        tx.execute("UPDATE ledger_ids SET sort = ?1, updated_ts = ?3 WHERE id = ?2", params![n as i64, id, ts]).map_err(err)?;
     }
     tx.commit().map_err(err)?;
-    idents(&conn).map_err(err)
+    let list = idents(&conn).map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "ledger");
+    Ok(list)
 }
 
 #[tauri::command]
@@ -525,24 +533,28 @@ fn store_file(conn: &Connection, paths: &Paths, owner: Owner, name: String, slot
 
 /// 把用户选的 / 拖进来的文件复制进数据目录
 #[tauri::command]
-pub fn ledger_file_add(db: State<'_, Db>, paths: State<'_, Paths>, account_id: i64, ident_id: Option<i64>, path: String, slot: Option<String>) -> Result<LFile, String> {
+pub fn ledger_file_add(app: tauri::AppHandle, db: State<'_, Db>, paths: State<'_, Paths>, account_id: i64, ident_id: Option<i64>, path: String, slot: Option<String>) -> Result<LFile, String> {
     // 右栏的条目只存恢复码
     let slot = if slot.as_deref() == Some("recovery") || ident_id.is_some() { "recovery" } else { "note" };
     let src = std::path::Path::new(&path);
     let name = safe_name(&src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     let conn = db.0.lock().map_err(err)?;
-    store_file(&conn, &paths, Owner::of(account_id, ident_id), name, slot, Src::Path(src))
+    let out = store_file(&conn, &paths, Owner::of(account_id, ident_id), name, slot, Src::Path(src))?;
+    super::lan::notify_local_data_changed(&app, "ledger");
+    Ok(out)
 }
 
 /// 粘贴的恢复码文字存成文本文件（可以点开）
 #[tauri::command]
-pub fn ledger_file_add_text(db: State<'_, Db>, paths: State<'_, Paths>, account_id: i64, ident_id: Option<i64>, slot: Option<String>, name: String, text: String) -> Result<LFile, String> {
+pub fn ledger_file_add_text(app: tauri::AppHandle, db: State<'_, Db>, paths: State<'_, Paths>, account_id: i64, ident_id: Option<i64>, slot: Option<String>, name: String, text: String) -> Result<LFile, String> {
     let slot = if slot.as_deref() == Some("recovery") || ident_id.is_some() { "recovery" } else { "note" };
     if text.trim().is_empty() {
         return Err("内容是空的".into());
     }
     let conn = db.0.lock().map_err(err)?;
-    store_file(&conn, &paths, Owner::of(account_id, ident_id), safe_name(&name), slot, Src::Text(&text))
+    let out = store_file(&conn, &paths, Owner::of(account_id, ident_id), safe_name(&name), slot, Src::Text(&text))?;
+    super::lan::notify_local_data_changed(&app, "ledger");
+    Ok(out)
 }
 
 fn file_path(db: &State<'_, Db>, paths: &Paths, id: i64) -> Result<std::path::PathBuf, String> {
@@ -575,7 +587,7 @@ pub fn ledger_file_delete(db: State<'_, Db>, paths: State<'_, Paths>, id: i64) -
 }
 
 #[tauri::command]
-pub fn ledger_ident_save(db: State<'_, Db>, ident: IdentInput) -> Result<Ident, String> {
+pub fn ledger_ident_save(app: tauri::AppHandle, db: State<'_, Db>, ident: IdentInput) -> Result<Ident, String> {
     // 手机号只存数字（和开头的 +），空格、横线是显示用的
     let value = if ident.kind == "phone" { clip(&ident.value).chars().filter(|c| c.is_ascii_digit() || *c == '+').collect() } else { clip(&ident.value) };
     if value.is_empty() {
@@ -624,6 +636,7 @@ pub fn ledger_ident_save(db: State<'_, Db>, ident: IdentInput) -> Result<Ident, 
     };
     let mut out = conn.query_row(&format!("SELECT {IDENT_COLS} FROM ledger_ids WHERE id = ?1"), [id], read_ident).optional().map_err(err)?.ok_or("保存失败")?;
     out.files = ident_files(&conn, Some(id)).map_err(err)?.remove(&id).unwrap_or_default();
+    super::lan::notify_local_data_changed(&app, "ledger");
     Ok(out)
 }
 

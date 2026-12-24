@@ -19,7 +19,6 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
 import { Button, PageTitle } from "../../ui";
 import { usePageActive } from "../../lib/pageActive";
@@ -28,6 +27,7 @@ import { navigateTo } from "../../lib/navigate";
 import { formatBytes } from "../../services";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, useLanState, useSelectedPeerId, type PeerView, type TransferView } from "../lan/api";
+import LanToast, { type ToastMsg } from "../lan/LanToast";
 import "../lan/lan.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
@@ -74,7 +74,7 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
   const [text, setText] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "info" | "ok" | "err"; text: string } | null>(null);
+  const [notice, setNotice] = useState<ToastMsg | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const feedEndRef = useRef<HTMLDivElement>(null);
@@ -323,10 +323,6 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
           </div>
 
           <div className="lan-head-actions">
-            <button type="button" onClick={() => navigateTo("lan")} className="lan-pill-btn">
-              <Radio size={13} />
-              <span>管理设备</span>
-            </button>
             <button
               type="button"
               title="传输偏好"
@@ -363,16 +359,6 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
             )}
           </AnimatePresence>
         </div>
-
-        {/* 状态提示 */}
-        {notice && (
-          <div className={`lan-notice ${notice.kind}`}>
-            <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} style={{ color: "inherit", opacity: 0.7 }}>
-              <X size={13} />
-            </button>
-          </div>
-        )}
 
         {/* 目标设备切换条 */}
         {peers.length > 0 && (
@@ -545,6 +531,8 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
           )}
         </div>
       </div>
+
+      <LanToast notice={notice} onClose={() => setNotice(null)} />
     </div>
   );
 }

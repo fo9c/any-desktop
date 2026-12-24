@@ -113,7 +113,9 @@ pub fn fx_prefs_set(app: AppHandle, prefs: serde_json::Value) -> Result<(), Stri
     if b.len() > 4096 {
         return Err("偏好太大".into());
     }
-    fs::write(app.state::<Paths>().config.join("fx.json"), b).map_err(|e| e.to_string())
+    fs::write(app.state::<Paths>().config.join("fx.json"), b).map_err(|e| e.to_string())?;
+    super::lan::notify_local_data_changed(&app, "config");
+    Ok(())
 }
 
 #[cfg(test)]

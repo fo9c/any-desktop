@@ -7,17 +7,16 @@ import {
   Laptop,
   Lock,
   Monitor,
-  Radio,
   RefreshCw,
   ShieldCheck,
   Upload,
-  X,
 } from "lucide-react";
 import { Button, PageTitle } from "../../ui";
 import { dataApi, formatAgo, formatBytes } from "../../services";
 import { navigateTo } from "../../lib/navigate";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, useLanState, useSelectedPeerId, type PeerView } from "../lan/api";
+import LanToast, { type ToastMsg } from "../lan/LanToast";
 import "../lan/lan.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
@@ -27,7 +26,7 @@ export default function LanSyncView({ module }: { module: ModuleDef }) {
   const { state, setState, refresh } = useLanState();
   const [selectedId, setSelectedId] = useSelectedPeerId();
   const [syncBusy, setSyncBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "info" | "ok" | "err"; text: string } | null>(null);
+  const [notice, setNotice] = useState<ToastMsg | null>(null);
 
   const trustedPeers = useMemo(() => (state?.peers ?? []).filter((p) => p.trusted), [state?.peers]);
 
@@ -131,24 +130,7 @@ export default function LanSyncView({ module }: { module: ModuleDef }) {
                 : "未配对同步设备"}
             </span>
           </div>
-
-          <div className="lan-head-actions">
-            <button type="button" onClick={() => navigateTo("lan")} className="lan-pill-btn">
-              <Radio size={13} />
-              <span>管理设备</span>
-            </button>
-          </div>
         </div>
-
-        {/* 状态提示 */}
-        {notice && (
-          <div className={`lan-notice ${notice.kind}`}>
-            <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} style={{ color: "inherit", opacity: 0.7 }}>
-              <X size={13} />
-            </button>
-          </div>
-        )}
 
         {/* 已配对同步目标条 */}
         {trustedPeers.length > 0 && (
@@ -223,8 +205,8 @@ export default function LanSyncView({ module }: { module: ModuleDef }) {
                 >
                   <div className="lan-sync-row-left">
                     <div>
-                      <div className="lan-sync-row-title">回到同一 Wi-Fi 时自动同步</div>
-                      <div className="lan-sync-row-sub">已记住设备自动重连上线后静默完成双向合并</div>
+                      <div className="lan-sync-row-title">实时自动同步</div>
+                      <div className="lan-sync-row-sub">设备在线时每次修改账号、订阅或配置后自动加密同步；离线改动将在重连后自动补齐</div>
                     </div>
                   </div>
                   <span className={`lan-switch ${state.config.auto_sync_trusted ? "on" : ""}`} />
@@ -303,6 +285,8 @@ export default function LanSyncView({ module }: { module: ModuleDef }) {
           </div>
         </div>
       </div>
+
+      <LanToast notice={notice} onClose={() => setNotice(null)} />
     </div>
   );
 }

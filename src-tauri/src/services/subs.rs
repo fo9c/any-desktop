@@ -234,7 +234,7 @@ pub fn subs_list(db: State<'_, Db>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn subs_group_save(db: State<'_, Db>, id: Option<i64>, name: String, color: Option<i64>) -> Result<Group, String> {
+pub fn subs_group_save(app: tauri::AppHandle, db: State<'_, Db>, id: Option<i64>, name: String, color: Option<i64>) -> Result<Group, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("分组名称不能为空".into());
@@ -252,7 +252,9 @@ pub fn subs_group_save(db: State<'_, Db>, id: Option<i64>, name: String, color: 
             conn.last_insert_rowid()
         }
     };
-    conn.query_row("SELECT id, name, color, sort FROM sub_groups WHERE id = ?1", [id], read_group).map_err(err)
+    let g = conn.query_row("SELECT id, name, color, sort FROM sub_groups WHERE id = ?1", [id], read_group).map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "subs");
+    Ok(g)
 }
 
 /// 删除分组：里面的订阅和它们的续费记录一起删，返回快照供撤销
@@ -275,7 +277,7 @@ pub fn subs_group_delete(db: State<'_, Db>, id: i64) -> Result<Snapshot, String>
 }
 
 #[tauri::command]
-pub fn subs_save(db: State<'_, Db>, sub: SubInput) -> Result<Sub, String> {
+pub fn subs_save(app: tauri::AppHandle, db: State<'_, Db>, sub: SubInput) -> Result<Sub, String> {
     if parse_date(&sub.start_date).is_none() || parse_date(&sub.due_date).is_none() {
         return Err("日期格式不对".into());
     }
@@ -303,7 +305,9 @@ pub fn subs_save(db: State<'_, Db>, sub: SubInput) -> Result<Sub, String> {
             conn.last_insert_rowid()
         }
     };
-    conn.query_row(&format!("SELECT {SUB_COLS} FROM subs WHERE id = ?1"), [id], read_sub).map_err(err)
+    let saved = conn.query_row(&format!("SELECT {SUB_COLS} FROM subs WHERE id = ?1"), [id], read_sub).map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "subs");
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -320,7 +324,7 @@ pub fn subs_delete(db: State<'_, Db>, id: i64) -> Result<Snapshot, String> {
 
 /// 撤销删除：按原 id 写回
 #[tauri::command]
-pub fn subs_restore(db: State<'_, Db>, snap: Snapshot) -> Result<(), String> {
+pub fn subs_restore(app: tauri::AppHandle, db: State<'_, Db>, snap: Snapshot) -> Result<(), String> {
     let mut conn = db.0.lock().map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
     for g in &snap.groups {
@@ -340,42 +344,49 @@ pub fn subs_restore(db: State<'_, Db>, snap: Snapshot) -> Result<(), String> {
         )
         .map_err(err)?;
     }
-    tx.commit().map_err(err)
+    tx.commit().map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "subs");
+    Ok(())
 }
 
 /// 勾选已续费：记一笔，到期日推后一个周期
 #[tauri::command]
-pub fn subs_mark_paid(db: State<'_, Db>, id: i64) -> Result<Value, String> {
+pub fn subs_mark_paid(app: tauri::AppHandle, db: State<'_, Db>, id: i64) -> Result<Value, String> {
     let mut conn = db.0.lock().map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
     let s = tx.query_row(&format!("SELECT {SUB_COLS} FROM subs WHERE id = ?1"), [id], read_sub).map_err(err)?;
     let anchor = parse_date(&s.start_date).map(|d| d.2).unwrap_or(1);
     let next = add_cycle(&s.due_date, s.cycle, anchor).ok_or("到期日格式不对")?;
+    let ts = now_ms();
     tx.execute(
         "INSERT INTO sub_payments(sub_id, paid_ts, due_date, amount, currency) VALUES (?1,?2,?3,?4,?5)",
-        params![id, now_ms(), s.due_date, s.amount, s.currency],
+        params![id, ts, s.due_date, s.amount, s.currency],
     )
     .map_err(err)?;
     let pid = tx.last_insert_rowid();
-    tx.execute("UPDATE subs SET due_date = ?1 WHERE id = ?2", params![next, id]).map_err(err)?;
+    tx.execute("UPDATE subs SET due_date = ?1, updated_ts = ?3 WHERE id = ?2", params![next, id, ts]).map_err(err)?;
     tx.execute(
         "DELETE FROM sub_payments WHERE sub_id = ?1 AND id NOT IN (SELECT id FROM sub_payments WHERE sub_id = ?1 ORDER BY paid_ts DESC, id DESC LIMIT ?2)",
         params![id, PAYMENTS_PER_SUB],
     )
     .map_err(err)?;
     tx.commit().map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "subs");
     Ok(serde_json::json!({ "payment_id": pid, "due_date": next }))
 }
 
 /// 分组排序：按传入顺序写 sort
 #[tauri::command]
-pub fn subs_group_reorder(db: State<'_, Db>, ids: Vec<i64>) -> Result<(), String> {
+pub fn subs_group_reorder(app: tauri::AppHandle, db: State<'_, Db>, ids: Vec<i64>) -> Result<(), String> {
     let mut conn = db.0.lock().map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
+    let ts = now_ms();
     for (i, id) in ids.iter().enumerate() {
-        tx.execute("UPDATE sub_groups SET sort = ?1 WHERE id = ?2", params![i as i64, id]).map_err(err)?;
+        tx.execute("UPDATE sub_groups SET sort = ?1, updated_ts = ?3 WHERE id = ?2", params![i as i64, id, ts]).map_err(err)?;
     }
-    tx.commit().map_err(err)
+    tx.commit().map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "subs");
+    Ok(())
 }
 
 /// 一个订阅的续费记录，最近的在前
@@ -391,7 +402,7 @@ pub fn subs_payments(db: State<'_, Db>, id: i64) -> Result<Vec<Payment>, String>
 
 /// 回退一期：到期日往前推一个周期；如果那一期有续费记录，一并删掉。不能退到开始日期之前
 #[tauri::command]
-pub fn subs_step_back(db: State<'_, Db>, id: i64) -> Result<String, String> {
+pub fn subs_step_back(app: tauri::AppHandle, db: State<'_, Db>, id: i64) -> Result<String, String> {
     let mut conn = db.0.lock().map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
     let s = tx.query_row(&format!("SELECT {SUB_COLS} FROM subs WHERE id = ?1"), [id], read_sub).map_err(err)?;
@@ -405,8 +416,9 @@ pub fn subs_step_back(db: State<'_, Db>, id: i64) -> Result<String, String> {
         params![id, prev],
     )
     .map_err(err)?;
-    tx.execute("UPDATE subs SET due_date = ?1 WHERE id = ?2", params![prev, id]).map_err(err)?;
+    tx.execute("UPDATE subs SET due_date = ?1, updated_ts = ?3 WHERE id = ?2", params![prev, id, now_ms()]).map_err(err)?;
     tx.commit().map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "subs");
     Ok(prev)
 }
 

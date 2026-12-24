@@ -27,5 +27,5 @@
 ## 开发、验证与发布
 
 - 在 app 下执行。pnpm dev 仅启动网页前端，pnpm tauri dev 用于桌面联调。修改前端执行 pnpm build，修改后端可运行 cargo test --manifest-path src-tauri/Cargo.toml --lib 并按模块筛选。按变更验证正常和失败路径，界面改动检查实际渲染。未运行的检查明确注明。
-- 普通开发不自动改版本、发布或替换已安装应用。明确要求发布时，先核对版本号和脚本影响。按需用 node scripts/bump-version.mjs X.Y.Z 同步版本。pnpm release 会清空并重建当前主版本的发布目录，执行前确认其中没有无关文件。pnpm install-app 会退出并替换应用。安装后检查版本、签名、启动和目标功能，保留用户配置。
+- 普通开发不自动改版本、发布或替换已安装应用。明确要求发布时，先核对版本号和脚本影响。按需用 node scripts/bump-version.mjs X.Y.Z 同步版本。每次推送新版本 Tag 触发 GitHub Actions 双端自动构建的同时，**同步在本地立即打包最新 macOS `.app`（`pnpm tauri build --bundles app`），退出旧进程、替换 `/Applications/Any.app` 并立即重新启动**，让本机不等云端构建就能马上切到最新版。pnpm release 会清空并重建当前主版本的发布目录，执行前确认其中没有无关文件。pnpm install-app 会退出并替换应用。安装后检查版本、签名、启动和目标功能，保留用户配置。
 - 完成时用中文简述改动、验证、遗留问题及是否已安装。让下一个 Agent 能从当前源码继续，不默认生成报告。长期约定只维护 app/AGENTS.md，其他入口仅引用它。

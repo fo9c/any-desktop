@@ -543,6 +543,7 @@ struct Inner {
     last_emit_ms: HashMap<String, i64>,
     last_sync: Option<SyncSummary>,
     last_auto_sync_ms: HashMap<String, i64>,
+    data_change_seq: u64,
 }
 
 impl Default for Inner {
@@ -561,6 +562,7 @@ impl Default for Inner {
             last_emit_ms: HashMap::new(),
             last_sync: None,
             last_auto_sync_ms: HashMap::new(),
+            data_change_seq: 0,
         }
     }
 }
@@ -1637,6 +1639,49 @@ async fn sync_with_peer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id:
     let _ = app.emit("lan-sync-completed", &summary);
     emit_peers(app);
     Ok(summary)
+}
+
+/// 本地数据（账号、订阅、配置）发生修改时调用：1.5 秒防抖后自动向所有在线受信任设备做端到端双向同步。
+pub fn notify_local_data_changed<R: Runtime>(app: &AppHandle<R>, scope: &'static str) {
+    let Some(lan_state) = app.try_state::<LanState>() else { return };
+    let lan = lan_state.inner().clone();
+    let seq = {
+        let mut inner = lan.0.lock().unwrap();
+        if !inner.config.enabled || !inner.config.auto_sync_trusted {
+            return;
+        }
+        let scope_on = match scope {
+            "ledger" => inner.config.sync_ledger,
+            "subs" => inner.config.sync_subs,
+            "config" => inner.config.sync_config,
+            _ => true,
+        };
+        if !scope_on || inner.trusted.is_empty() {
+            return;
+        }
+        inner.data_change_seq = inner.data_change_seq.wrapping_add(1);
+        inner.data_change_seq
+    };
+    let app_c = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let online_ids: Vec<String> = {
+            let inner = lan.0.lock().unwrap();
+            if inner.data_change_seq != seq || !inner.config.enabled || !inner.config.auto_sync_trusted {
+                return;
+            }
+            let now = now_ms();
+            inner
+                .trusted
+                .values()
+                .filter(|t| now - t.last_seen_ts <= PEER_STALE_MS)
+                .map(|t| t.device_id.clone())
+                .collect()
+        };
+        for pid in online_ids {
+            let _ = sync_with_peer(&app_c, &lan, &pid).await;
+        }
+    });
 }
 
 #[tauri::command]

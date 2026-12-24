@@ -1276,3 +1276,79 @@
   animation: spin 0.9s linear infinite;
 }
 
+/* ---------- 悬浮状态胶囊（替代无排版文字条，绝不挤动列表布局） ---------- */
+.lan-toast-anchor {
+  position: fixed;
+  left: 236px;
+  right: 0;
+  bottom: 22px;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+
+.lan-toast {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, 100%);
+  min-height: 36px;
+  padding: 7px 10px 7px 13px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 0 0 0.5px var(--line);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  .lan-toast {
+    background: color-mix(in srgb, #2c2c2e 94%, transparent);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  }
+}
+
+.lan-toast-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent);
+}
+.lan-toast.ok .lan-toast-icon {
+  color: var(--ok);
+}
+.lan-toast.err .lan-toast-icon {
+  color: var(--fail);
+}
+.lan-toast.err {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), inset 0 0 0 1px color-mix(in srgb, var(--fail) 36%, transparent);
+}
+
+.lan-toast-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-toast-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-toast-close:hover {
+  background: var(--fill-selected);
+  color: var(--text);
+}
+

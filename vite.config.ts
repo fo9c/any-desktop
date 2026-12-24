@@ -161,6 +161,8 @@ function devPreviewMock(): Plugin {
     unregisterCallback: function (id) { delete cbs[id]; },
     invoke: async function (cmd) {
       if (cmd === "lan_state") return lanState;
+      if (cmd === "lan_reconnect_all") return 1;
+      if (cmd === "lan_reconnect_peer") return true;
       if (cmd === "get_statuses" || cmd === "list_modules") return [];
       if (cmd === "ledger_list") return { accounts: [], idents: [], files: {} };
       if (cmd === "subs_list") return { groups: [], subs: [], last_paid: {} };

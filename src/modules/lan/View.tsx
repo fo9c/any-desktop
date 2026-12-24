@@ -13,13 +13,13 @@ import {
   ShieldCheck,
   Trash2,
   Wifi,
-  X,
 } from "lucide-react";
 import { Button, PageTitle } from "../../ui";
 import { formatAgo } from "../../services";
 import { navigateTo } from "../../lib/navigate";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, setSelectedPeerId, useLanState, type PeerView } from "./api";
+import LanToast, { type ToastMsg } from "./LanToast";
 import "./lan.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
@@ -31,7 +31,7 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [reconnectingId, setReconnectingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ kind: "info" | "ok" | "err"; text: string } | null>(null);
+  const [notice, setNotice] = useState<ToastMsg | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -275,16 +275,6 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
             </Button>
           </div>
 
-          {/* 状态提示条 */}
-          {notice && (
-            <div className={`lan-notice ${notice.kind}`}>
-              <span>{notice.text}</span>
-              <button type="button" onClick={() => setNotice(null)} style={{ color: "inherit", opacity: 0.7 }}>
-                <X size={13} />
-              </button>
-            </div>
-          )}
-
           {/* 来电式配对确认横幅 */}
           <AnimatePresence initial={false}>
             {state?.pending_pairs.map((req) => (
@@ -460,6 +450,8 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
           </div>
         </div>
       </div>
+
+      <LanToast notice={notice} onClose={() => setNotice(null)} />
     </div>
   );
 }
