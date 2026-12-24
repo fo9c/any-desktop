@@ -268,7 +268,7 @@ pub fn ask_open_url(url: String) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("只能打开 http / https 链接".into());
     }
-    std::process::Command::new("open").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    super::storage::open_url(&url)
 }
 
 /// 只放行「下载」文件夹里的普通文件
@@ -284,13 +284,13 @@ fn downloads_file(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
 #[tauri::command]
 pub fn ask_open_file(app: AppHandle, path: String) -> Result<(), String> {
     let p = downloads_file(&app, &path)?;
-    std::process::Command::new("open").arg(&p).spawn().map(|_| ()).map_err(|e| e.to_string())
+    super::storage::open_path(&p)
 }
 
 #[tauri::command]
 pub fn ask_reveal(app: AppHandle, path: String) -> Result<(), String> {
     let p = downloads_file(&app, &path)?;
-    std::process::Command::new("open").arg("-R").arg(&p).spawn().map(|_| ()).map_err(|e| e.to_string())
+    super::storage::reveal_path(&p)
 }
 
 fn downloads_dir(app: &AppHandle) -> PathBuf {

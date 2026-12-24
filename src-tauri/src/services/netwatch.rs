@@ -275,7 +275,10 @@ async fn round<R: Runtime>(app: &AppHandle<R>, ctx: &mut Ctx, expected: Duration
         (Net::default(), None, String::new())
     };
 
+    #[cfg(unix)]
     let uid = unsafe { libc::getuid() };
+    #[cfg(not(unix))]
+    let uid: u32 = 0;
     let clash = net::detect_clash(&home_dir(), uid).await;
     {
         let mut mem = nw.mem.lock().unwrap();

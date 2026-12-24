@@ -4,6 +4,7 @@ import { confirm, message, save } from "@tauri-apps/plugin-dialog";
 import { Button, GroupedList, MetricCard, PageLayout, Section } from "../ui";
 import { dataApi, formatBytes, useStorageUsage } from "../services";
 import AccountsSection from "./AccountsSection";
+import UpdaterSection from "./UpdaterSection";
 
 export default function SettingsPage() {
   const { usage, refresh } = useStorageUsage();
@@ -58,6 +59,8 @@ export default function SettingsPage() {
     <PageLayout title="设置">
       <AccountsSection />
 
+      <UpdaterSection />
+
       <Section title="数据占用">
         <div className="flex flex-col gap-grid">
         <MetricCard label="总计" value={usage ? formatBytes(usage.total) : "—"} size="large" description={usage?.root ?? ""} />
@@ -73,7 +76,7 @@ export default function SettingsPage() {
         <div className="flex gap-2">
           <Button variant="secondary" onClick={() => dataApi.reveal()}>
             <FolderOpen size={14} />
-            在访达中显示
+            {/Mac/i.test(navigator.platform) ? "在访达中显示" : "打开数据目录"}
           </Button>
           <Button variant="secondary" onClick={refresh}>
             刷新

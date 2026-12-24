@@ -37,11 +37,7 @@ pub fn storage_usage(paths: State<'_, Paths>) -> StorageUsage {
 
 #[tauri::command]
 pub fn reveal_data_root(paths: State<'_, Paths>) -> Result<(), String> {
-    std::process::Command::new("/usr/bin/open")
-        .arg(&paths.root)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    storage::open_path(&paths.root)
 }
 
 #[tauri::command]
@@ -116,21 +112,31 @@ pub struct UninstallPlan {
 
 fn uninstall_plan<R: Runtime>(app: &AppHandle<R>) -> Result<UninstallPlan, String> {
     let paths = app.state::<Paths>();
-    let home = app.path().home_dir().map_err(|e| e.to_string())?;
     let id = &app.config().identifier;
-    let lib = home.join("Library");
-    let list = vec![
-        paths.root.clone(),
-        lib.join("Caches").join(id),
-        lib.join("WebKit").join(id),
-        lib.join("HTTPStorages").join(id),
-        lib.join("Saved Application State").join(format!("{id}.savedState")),
-    ];
-    // tauri-plugin-autostart 默认用 package_info().name 作为 LaunchAgent 名
-    let agent = lib.join("LaunchAgents").join(format!("{}.plist", app.package_info().name));
-    let bundle = std::env::current_exe().ok().and_then(|exe| {
-        exe.ancestors().find(|p| p.extension().map(|e| e == "app").unwrap_or(false)).map(Path::to_path_buf)
-    });
+    #[cfg(target_os = "macos")]
+    let (list, agent, bundle) = {
+        let home = app.path().home_dir().map_err(|e| e.to_string())?;
+        let lib = home.join("Library");
+        let list = vec![
+            paths.root.clone(),
+            lib.join("Caches").join(id),
+            lib.join("WebKit").join(id),
+            lib.join("HTTPStorages").join(id),
+            lib.join("Saved Application State").join(format!("{id}.savedState")),
+        ];
+        // tauri-plugin-autostart 默认用 package_info().name 作为 LaunchAgent 名
+        let agent = lib.join("LaunchAgents").join(format!("{}.plist", app.package_info().name));
+        let bundle = std::env::current_exe().ok().and_then(|exe| {
+            exe.ancestors().find(|p| p.extension().map(|e| e == "app").unwrap_or(false)).map(Path::to_path_buf)
+        });
+        (list, agent, bundle)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (list, agent, bundle) = {
+        let _ = id;
+        let bundle = std::env::current_exe().ok();
+        (vec![paths.root.clone()], PathBuf::new(), bundle)
+    };
     Ok(UninstallPlan {
         paths: list.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
         launch_agent: agent.to_string_lossy().into_owned(),
@@ -178,6 +184,7 @@ pub fn uninstall<R: Runtime>(app: AppHandle<R>) -> Result<Vec<String>, String> {
             failed.push(p.to_string_lossy().into_owned());
         }
     }
+    #[cfg(target_os = "macos")]
     if let Some(bundle) = &plan.app_bundle {
         let script = format!(
             "tell application \"Finder\" to delete (POSIX file \"{}\" as alias)",

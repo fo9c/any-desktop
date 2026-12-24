@@ -562,7 +562,7 @@ pub fn ledger_file_open(db: State<'_, Db>, paths: State<'_, Paths>, id: i64) -> 
     if !p.is_file() {
         return Err("附件文件丢失了".into());
     }
-    std::process::Command::new("open").arg(&p).spawn().map(|_| ()).map_err(err)
+    super::storage::open_path(&p)
 }
 
 #[tauri::command]

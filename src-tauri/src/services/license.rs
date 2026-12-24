@@ -151,6 +151,7 @@ fn device_id_from_uuid(raw: &str) -> Result<String, String> {
     Ok(format!("WO-MAC-1-{hex}"))
 }
 
+#[cfg(target_os = "macos")]
 fn read_platform_uuid() -> Result<String, String> {
     let out = std::process::Command::new("/usr/sbin/ioreg")
         .args(["-rd1", "-c", "IOPlatformExpertDevice"])

@@ -1,7 +1,7 @@
 {
   "name": "gongjutai",
   "private": true,
-  "version": "0.31.2",
+  "version": "0.31.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,6 +19,8 @@
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-positioner": "^2.0.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "figma-squircle": "^1.1.0",
     "lucide-react": "^0.460.0",
     "motion": "^11.11.17",

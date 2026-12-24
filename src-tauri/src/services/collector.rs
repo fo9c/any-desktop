@@ -724,12 +724,7 @@ pub async fn collector_copy(app: AppHandle, post: Post, indices: Vec<usize>) -> 
 
 #[tauri::command]
 pub fn collector_reveal(path: String) -> Result<(), String> {
-    let p = Path::new(&path);
-    let mut cmd = std::process::Command::new("open");
-    if p.is_file() {
-        cmd.arg("-R");
-    }
-    cmd.arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
+    super::storage::reveal_path(Path::new(&path))
 }
 
 // ---------- 最近列表（= 缓存里的帖子） ----------

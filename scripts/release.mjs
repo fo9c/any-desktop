@@ -24,7 +24,7 @@ const majorDir = join(versionsRoot, `v${major}`);
 console.log(`\n== 发布 ${version}（主版本 v${major}）`);
 
 // b. 构建
-run("pnpm", ["tauri", "build"]);
+run("pnpm", ["tauri", "build", ...(process.platform === "darwin" ? ["--bundles", "app"] : process.platform === "win32" ? ["--bundles", "nsis"] : [])]);
 
 const productName = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8")).productName;
 const builtApp = join(bundleDir, "macos", `${productName}.app`);
@@ -48,6 +48,7 @@ run("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", builtApp, appOut]);
 // e. 源码快照
 const zipOut = join(majorDir, `源码-${version}.zip`);
 const excludes = [
+  ".git/*", "*/.git/*",
   "node_modules/*", "*/node_modules/*",
   "dist/*",
   "src-tauri/target/*",
@@ -56,7 +57,7 @@ const excludes = [
   "tsconfig.tsbuildinfo",
   ".DS_Store", "*/.DS_Store",
 ];
-run("zip", ["-r", "-q", "-y", zipOut, ...readdirSync(root).filter((n) => !["node_modules", "dist", ".devdata", "tsconfig.tsbuildinfo", ".DS_Store"].includes(n)), "-x", ...excludes]);
+run("zip", ["-r", "-q", "-y", zipOut, ...readdirSync(root).filter((n) => ![".git", "node_modules", "dist", ".devdata", "tsconfig.tsbuildinfo", ".DS_Store"].includes(n)), "-x", ...excludes]);
 
 // f. 删除 bundle（只删 bundle，保留编译缓存）
 rmSync(bundleDir, { recursive: true, force: true });
