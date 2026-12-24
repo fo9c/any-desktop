@@ -227,9 +227,9 @@ pub fn run() {
             }
             #[cfg(target_os = "windows")]
             if let Some(main) = app.get_webview_window("main") {
-                if window_vibrancy::apply_mica(&main, None).is_err() {
-                    let _ = window_vibrancy::apply_acrylic(&main, None);
-                }
+                // 移除生硬的原生 Win32 白标题栏，改用无边框 + 系统阴影 + 前端极简顶栏与实体化磨砂侧栏
+                let _ = main.set_decorations(false);
+                let _ = main.set_shadow(true);
             }
             // 菜单栏小窗口：换成原生面板 + 系统菜单的毛玻璃材质（圆角 12，始终保持激活态的颜色）
             #[cfg(target_os = "macos")]

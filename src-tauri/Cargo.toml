@@ -1,6 +1,6 @@
 [package]
 name = "gongjutai"
-version = "0.34.0"
+version = "0.34.1"
 description = "Any"
 edition = "2021"
 

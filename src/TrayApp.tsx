@@ -226,7 +226,7 @@ export default function TrayApp() {
   };
 
   return (
-    <div ref={rootRef} className="select-none rounded-[12px] px-[6px] pb-[6px] pt-[10px] shadow-[inset_0_0_0_0.5px_var(--line)]">
+    <div ref={rootRef} className="tray-card select-none rounded-[12px] px-[6px] pb-[6px] pt-[10px] shadow-[inset_0_0_0_0.5px_var(--line)]">
       {/* 标题 + 总状态 */}
       <div className="flex items-center justify-between px-[6px] pb-[2px]">
         <span className="text-[13px] font-semibold leading-[16px] text-text">Any</span>

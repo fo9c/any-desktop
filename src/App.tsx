@@ -5,6 +5,7 @@ import { setPendingAsk } from "./lib/pendingAsk";
 import Sidebar, { type PageId } from "./core/Sidebar";
 import SettingsPage from "./core/SettingsPage";
 import ModulePage from "./core/ModulePage";
+import WindowControls from "./core/WindowControls";
 import { HOME_ID, builtinModules, useModules } from "./core/registry";
 import { modulesApi } from "./services";
 import { HeaderCollapseProvider } from "./lib/headerCollapse";
@@ -136,6 +137,7 @@ function AppInner() {
         <CollapsingHeader />
       </main>
       <OverlayScrollbar top={SCROLLBAR_TOP} bottom={SCROLLBAR_BOTTOM} />
+      <WindowControls />
     </HeaderCollapseProvider>
   );
 }

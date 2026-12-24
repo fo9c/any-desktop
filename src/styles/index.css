@@ -20,6 +20,52 @@ body {
   background: transparent;
 }
 
+/* Windows 无边框模式：实体圆角窗口外壳 + 极简顶栏控制按钮，彻底告别生硬白框和桌面直透 */
+html.is-win #root {
+  position: fixed;
+  inset: 0;
+  background: var(--win-shell);
+  border-radius: 12px;
+  overflow: hidden;
+  clip-path: inset(0 round 12px);
+}
+html.is-win.is-maximized #root {
+  border-radius: 0;
+  clip-path: none;
+}
+html.is-win .tray-card {
+  background: var(--bg);
+}
+
+.win-controls {
+  position: fixed;
+  top: 11px;
+  right: 12px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.win-ctrl-btn {
+  width: 30px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.win-ctrl-btn:hover {
+  background: var(--fill-selected);
+  color: var(--text);
+}
+.win-ctrl-close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+
 /* 内容区滚动容器：原生滚动与回弹；系统滚动条隐藏，由 OverlayScrollbar 接管视觉 */
 .content-scroll {
   overscroll-behavior-y: contain;

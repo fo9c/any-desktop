@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Search, Settings, type LucideIcon } from "lucide-react";
 import { motionTokens } from "../lib/motion";
+import { isWindows } from "../lib/platform";
 import { iconByName } from "../ui/Icon";
 import { StatusDot, Squircle } from "../ui";
 import { useAllStatuses } from "../services";
@@ -148,6 +149,8 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
     .find((m) => hit(m.id, m.title));
   const settingsHit = hit("settings", "设置");
 
+  const winMode = isWindows();
+
   return (
     <div
       className="fixed bottom-2 left-2 top-2 w-[220px]"
@@ -160,9 +163,9 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
       rim
       className="flex h-full w-full flex-col"
       style={{
-        background: "var(--glass-tint)",
-        backdropFilter: "blur(24px) saturate(180%)",
-        WebkitBackdropFilter: "blur(24px) saturate(180%)",
+        background: winMode ? "var(--win-sidebar-bg)" : "var(--glass-tint)",
+        backdropFilter: winMode ? undefined : "blur(24px) saturate(180%)",
+        WebkitBackdropFilter: winMode ? undefined : "blur(24px) saturate(180%)",
       }}
     >
       {/* 顶部高光 */}
@@ -170,8 +173,25 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
         className="pointer-events-none absolute inset-x-0 top-0 h-[45%]"
         style={{ background: "linear-gradient(180deg, var(--glass-specular) 0%, transparent 100%)" }}
       />
-      {/* 红绿灯区域 */}
-      <div data-tauri-drag-region className="h-[52px] shrink-0" />
+      {/* 顶栏拖动区：macOS 留给原生红绿灯，Windows 显示极简品牌名避免左上角空洞 */}
+      {winMode ? (
+        <div data-tauri-drag-region className="flex h-[46px] shrink-0 items-center gap-2 px-4">
+          <span
+            data-tauri-drag-region
+            className="h-[7px] w-[7px] rounded-full"
+            style={{ background: "var(--accent)", opacity: 0.9 }}
+          />
+          <span
+            data-tauri-drag-region
+            className="text-[13px] font-semibold tracking-[-0.01em] text-text"
+            style={{ opacity: 0.85 }}
+          >
+            Any
+          </span>
+        </div>
+      ) : (
+        <div data-tauri-drag-region className="h-[52px] shrink-0" />
+      )}
 
       <div className="px-3">
         <label className="flex h-[28px] items-center gap-1 rounded-full bg-fill-search px-2">
