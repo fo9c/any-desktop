@@ -199,6 +199,8 @@ pub fn run() {
             lan::lan_state,
             lan::lan_update_config,
             lan::lan_probe_addr,
+            lan::lan_reconnect_all,
+            lan::lan_reconnect_peer,
             lan::lan_pair_request,
             lan::lan_pair_respond,
             lan::lan_unpair,

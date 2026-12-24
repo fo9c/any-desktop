@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useOnPageActivate } from "../../lib/pageActive";
@@ -42,6 +42,7 @@ export interface PeerView {
   os: string;
   ip: string;
   port: number;
+  known_ips?: string[];
   fingerprint: string;
   trusted: boolean;
   online: boolean;
@@ -102,6 +103,8 @@ export const lanApi = {
       syncConfig: config.sync_config,
     }),
   probeAddr: (addr: string) => invoke<PeerView>("lan_probe_addr", { addr }),
+  reconnectAll: () => invoke<number>("lan_reconnect_all"),
+  reconnectPeer: (deviceId: string) => invoke<boolean>("lan_reconnect_peer", { deviceId }),
   pairRequest: (peerId: string) => invoke<string>("lan_pair_request", { peerId }),
   pairRespond: (requestId: string, accept: boolean) => invoke<void>("lan_pair_respond", { requestId, accept }),
   unpair: (deviceId: string) => invoke<void>("lan_unpair", { deviceId }),
@@ -169,4 +172,25 @@ export function useLanState() {
   useOnPageActivate(refresh);
 
   return { state, setState, refresh };
+}
+
+/** 跨模块共享的当前选中目标设备 ID：在「设备互联」里点去互传/去同步时自动聚焦该设备。 */
+let sharedPeerId: string | null = null;
+const peerListeners = new Set<() => void>();
+
+export function setSelectedPeerId(id: string | null) {
+  if (sharedPeerId === id) return;
+  sharedPeerId = id;
+  peerListeners.forEach((f) => f());
+}
+
+export function useSelectedPeerId(): [string | null, (id: string | null) => void] {
+  const id = useSyncExternalStore(
+    (fn) => {
+      peerListeners.add(fn);
+      return () => peerListeners.delete(fn);
+    },
+    () => sharedPeerId,
+  );
+  return [id, setSelectedPeerId];
 }

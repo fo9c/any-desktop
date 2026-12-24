@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { setPendingLink } from "./lib/pendingLink";
 import { setPendingAsk } from "./lib/pendingAsk";
+import { onNavigateRequest } from "./lib/navigate";
 import Sidebar, { type PageId } from "./core/Sidebar";
 import SettingsPage from "./core/SettingsPage";
 import ModulePage from "./core/ModulePage";
@@ -84,10 +85,12 @@ function AppInner() {
       setPendingAsk(e.payload);
       setPage(HOME_ID);
     });
+    const offLocal = onNavigateRequest((id) => setPage(id));
     return () => {
       p.then((f) => f());
       q.then((f) => f());
       a.then((f) => f());
+      offLocal();
     };
   }, []);
 

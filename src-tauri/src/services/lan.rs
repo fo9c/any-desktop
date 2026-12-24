@@ -356,8 +356,26 @@ struct TrustedPeer {
     fingerprint: String,
     last_ip: String,
     last_port: u16,
+    #[serde(default)]
+    known_ips: Vec<String>,
     last_seen_ts: i64,
     paired_ts: i64,
+}
+
+fn push_known_ip(list: &mut Vec<String>, ip: &str) -> bool {
+    let trimmed = ip.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if list.first().map(|s| s.as_str()) == Some(trimmed) {
+        return false;
+    }
+    list.retain(|s| s != trimmed);
+    list.insert(0, trimmed.to_string());
+    if list.len() > 8 {
+        list.truncate(8);
+    }
+    true
 }
 
 // ---------- 对外 DTO ----------
@@ -381,6 +399,7 @@ pub struct PeerView {
     pub os: String,
     pub ip: String,
     pub port: u16,
+    pub known_ips: Vec<String>,
     pub fingerprint: String,
     pub trusted: bool,
     pub online: bool,
@@ -653,6 +672,8 @@ fn build_state_view(inner: &Inner) -> LanStateView {
     let mut peers_map: HashMap<String, PeerView> = HashMap::new();
     for t in inner.trusted.values() {
         let online = now - t.last_seen_ts <= PEER_STALE_MS;
+        let mut ips = t.known_ips.clone();
+        push_known_ip(&mut ips, &t.last_ip);
         peers_map.insert(
             t.device_id.clone(),
             PeerView {
@@ -661,6 +682,7 @@ fn build_state_view(inner: &Inner) -> LanStateView {
                 os: t.os.clone(),
                 ip: t.last_ip.clone(),
                 port: t.last_port,
+                known_ips: ips,
                 fingerprint: t.fingerprint.clone(),
                 trusted: true,
                 online,
@@ -681,6 +703,8 @@ fn build_state_view(inner: &Inner) -> LanStateView {
                 continue;
             }
         }
+        let mut ips = trusted_entry.map(|t| t.known_ips.clone()).unwrap_or_default();
+        push_known_ip(&mut ips, &s.ip);
         peers_map.insert(
             s.device_id.clone(),
             PeerView {
@@ -689,6 +713,7 @@ fn build_state_view(inner: &Inner) -> LanStateView {
                 os: s.os.clone(),
                 ip: s.ip.clone(),
                 port: s.port,
+                known_ips: ips,
                 fingerprint: fp,
                 trusted: trusted_entry.is_some(),
                 online: true,
@@ -755,7 +780,7 @@ fn record_peer_seen<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: Str
     if peer_id.is_empty() || port == 0 || pubkey_hex.len() != 64 {
         return;
     }
-    let (changed, should_auto_sync) = {
+    let (changed, should_auto_sync, persist_trusted) = {
         let mut inner = lan.0.lock().unwrap();
         if inner.identity.as_ref().map(|x| x.device_id.as_str()) == Some(peer_id.as_str()) {
             return;
@@ -780,12 +805,19 @@ fn record_peer_seen<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: Str
             },
         );
         let mut trigger_sync = false;
+        let mut trusted_dirty = false;
         if let Some(t) = inner.trusted.get_mut(&peer_id) {
             if t.pubkey_hex == pubkey_hex {
+                if t.name != name || t.last_ip != ip || t.last_port != port {
+                    trusted_dirty = true;
+                }
                 t.name = name;
                 t.os = os;
-                t.last_ip = ip;
+                t.last_ip = ip.clone();
                 t.last_port = port;
+                if push_known_ip(&mut t.known_ips, &ip) {
+                    trusted_dirty = true;
+                }
                 t.last_seen_ts = now;
                 if came_online && inner.config.auto_sync_trusted {
                     let last = inner.last_auto_sync_ms.get(&peer_id).copied().unwrap_or(0);
@@ -796,8 +828,13 @@ fn record_peer_seen<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: Str
                 }
             }
         }
-        (changed, trigger_sync)
+        let snapshot = if trusted_dirty { Some(inner.trusted.clone()) } else { None };
+        (changed, trigger_sync, snapshot)
     };
+    if let Some(map) = persist_trusted {
+        let paths = app.state::<Paths>().inner().clone();
+        save_trusted(&paths, &map);
+    }
     if changed {
         emit_peers(app);
     }
@@ -881,6 +918,13 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         let lan_disc = lan_tcp.clone();
         tauri::async_runtime::spawn(async move {
             run_discovery(app_disc, lan_disc, port).await;
+        });
+
+        // 启动已信任设备主动寻址与自动重连任务（离开局域网回来后免手动输 IP）
+        let app_reconn = app_tcp.clone();
+        let lan_reconn = lan_tcp.clone();
+        tauri::async_runtime::spawn(async move {
+            run_auto_reconnect(app_reconn, lan_reconn).await;
         });
 
         loop {
@@ -1069,6 +1113,12 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 let paths = app.state::<Paths>().inner().clone();
                 let mut inner = lan.0.lock().unwrap();
                 let now = now_ms();
+                let mut known_ips = inner
+                    .trusted
+                    .get(&hdr.device_id)
+                    .map(|t| t.known_ips.clone())
+                    .unwrap_or_default();
+                push_known_ip(&mut known_ips, &peer_ip);
                 inner.trusted.insert(
                     hdr.device_id.clone(),
                     TrustedPeer {
@@ -1079,6 +1129,7 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                         fingerprint: view.fingerprint,
                         last_ip: peer_ip,
                         last_port: hdr.port,
+                        known_ips,
                         last_seen_ts: now,
                         paired_ts: now,
                     },
@@ -1593,19 +1644,25 @@ pub async fn lan_sync_now(app: AppHandle, lan: State<'_, LanState>, peer_id: Str
     sync_with_peer(&app, &lan, &peer_id).await
 }
 
-#[tauri::command]
-pub async fn lan_probe_addr(app: AppHandle, lan: State<'_, LanState>, addr: String) -> Result<PeerView, String> {
-    let target = parse_probe_addr(&addr)?;
+async fn probe_endpoint_hello<R: Runtime>(
+    app: &AppHandle<R>,
+    lan: &LanState,
+    target: &str,
+    timeout: Duration,
+) -> Result<String, String> {
     let (id, name, port) = {
         let inner = lan.0.lock().unwrap();
         (inner.identity.clone().ok_or("本机身份未就绪")?, inner.config.device_name.clone(), inner.port)
     };
     let challenge = random_hex(12);
-    let stream = tokio::time::timeout(Duration::from_secs(4), TcpStream::connect(&target))
+    let stream = tokio::time::timeout(timeout, TcpStream::connect(target))
         .await
         .map_err(|_| "连接超时，请检查 IP、端口或防火墙".to_string())?
         .map_err(|e| format!("无法连接：{e}"))?;
-    let peer_ip = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_else(|_| target.split(':').next().unwrap_or("").to_string());
+    let peer_ip = stream
+        .peer_addr()
+        .map(|a| a.ip().to_string())
+        .unwrap_or_else(|_| target.split(':').next().unwrap_or("").to_string());
     let mut reader = BufReader::new(stream);
     let hdr = WireHeader {
         op: "hello".into(),
@@ -1618,7 +1675,9 @@ pub async fn lan_probe_addr(app: AppHandle, lan: State<'_, LanState>, addr: Stri
         ..empty_header()
     };
     write_json_line(reader.get_mut(), &hdr).await?;
-    let reply: WireReply = read_json_line(&mut reader).await?;
+    let reply: WireReply = tokio::time::timeout(timeout, read_json_line(&mut reader))
+        .await
+        .map_err(|_| "握手超时".to_string())??;
     if !reply.ok {
         return Err(if reply.message.is_empty() { "握手失败".into() } else { reply.message });
     }
@@ -1626,9 +1685,152 @@ pub async fn lan_probe_addr(app: AppHandle, lan: State<'_, LanState>, addr: Stri
     if !verify_signature(&reply.pubkey, &expected, &reply.sig) {
         return Err("对方设备签名无效".into());
     }
-    record_peer_seen(&app, &lan, reply.device_id.clone(), reply.name, reply.os, reply.pubkey, peer_ip, reply.port);
+    let peer_id = reply.device_id.clone();
+    record_peer_seen(app, lan, reply.device_id, reply.name, reply.os, reply.pubkey, peer_ip, reply.port);
+    Ok(peer_id)
+}
+
+/// 扫描当前 /24 局域网段内的 45822 端口，用于路由器拦截 UDP 广播或设备更换 DHCP IP 后自动找回。
+async fn sweep_local_subnet<R: Runtime>(app: &AppHandle<R>, lan: &LanState) -> usize {
+    let Some(my_ip_str) = primary_local_ip() else { return 0 };
+    let Ok(my_ip) = my_ip_str.parse::<Ipv4Addr>() else { return 0 };
+    if !is_lan_ipv4(my_ip) {
+        return 0;
+    }
+    let [a, b, c, my_d] = my_ip.octets();
+    let sem = Arc::new(tokio::sync::Semaphore::new(32));
+    let mut handles = Vec::with_capacity(253);
+    for d in 1u8..=254u8 {
+        if d == my_d {
+            continue;
+        }
+        let target = format!("{a}.{b}.{c}.{d}:{PREFERRED_TCP_PORT}");
+        let app_c = app.clone();
+        let lan_c = lan.clone();
+        let sem_c = sem.clone();
+        handles.push(tauri::async_runtime::spawn(async move {
+            let Ok(_permit) = sem_c.acquire_owned().await else { return false };
+            probe_endpoint_hello(&app_c, &lan_c, &target, Duration::from_millis(380)).await.is_ok()
+        }));
+    }
+    let mut found = 0usize;
+    for h in handles {
+        if matches!(h.await, Ok(true)) {
+            found += 1;
+        }
+    }
+    found
+}
+
+/// 主动探测指定或全部已记住设备的历史 IP，必要时补扫当前子网。
+async fn probe_trusted_devices<R: Runtime>(app: &AppHandle<R>, lan: &LanState, only_peer_id: Option<&str>, allow_subnet_sweep: bool) -> usize {
+    let targets: Vec<(String, Vec<String>, u16)> = {
+        let inner = lan.0.lock().unwrap();
+        if !inner.config.enabled {
+            return 0;
+        }
+        let now = now_ms();
+        inner
+            .trusted
+            .values()
+            .filter(|t| only_peer_id.map(|id| id == t.device_id).unwrap_or(true))
+            .filter(|t| only_peer_id.is_some() || now - t.last_seen_ts > PEER_STALE_MS / 2)
+            .map(|t| {
+                let mut ips = t.known_ips.clone();
+                push_known_ip(&mut ips, &t.last_ip);
+                let port = if t.last_port == 0 { PREFERRED_TCP_PORT } else { t.last_port };
+                (t.device_id.clone(), ips, port)
+            })
+            .collect()
+    };
+
+    if targets.is_empty() {
+        return if allow_subnet_sweep && only_peer_id.is_none() {
+            sweep_local_subnet(app, lan).await
+        } else {
+            0
+        };
+    }
+
+    let mut handles = Vec::new();
+    for (_peer_id, ips, port) in &targets {
+        for ip in ips {
+            let target = format!("{ip}:{port}");
+            let app_c = app.clone();
+            let lan_c = lan.clone();
+            handles.push(tauri::async_runtime::spawn(async move {
+                probe_endpoint_hello(&app_c, &lan_c, &target, Duration::from_millis(1200)).await.ok()
+            }));
+        }
+    }
+    let mut online_ids = std::collections::HashSet::new();
+    for h in handles {
+        if let Ok(Some(pid)) = h.await {
+            online_ids.insert(pid);
+        }
+    }
+
+    let any_missing = targets.iter().any(|(pid, _, _)| !online_ids.contains(pid));
+    if any_missing && allow_subnet_sweep {
+        sweep_local_subnet(app, lan).await;
+    }
+
+    let now = now_ms();
+    let inner = lan.0.lock().unwrap();
+    targets
+        .iter()
+        .filter(|(pid, _, _)| {
+            inner
+                .trusted
+                .get(pid)
+                .map(|t| now - t.last_seen_ts <= PEER_STALE_MS)
+                .unwrap_or(false)
+        })
+        .count()
+}
+
+/// 后台自动重连：每 8 秒向已记住设备发起低开销心跳/重连；若仍有设备离线则每 60 秒自动补扫一次同网段。
+async fn run_auto_reconnect<R: Runtime>(app: AppHandle<R>, lan: LanState) {
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let mut last_sweep_ms: i64 = 0;
+    loop {
+        let now = now_ms();
+        let has_offline_trusted = {
+            let inner = lan.0.lock().unwrap();
+            inner.config.enabled
+                && inner.trusted.values().any(|t| now - t.last_seen_ts > PEER_STALE_MS / 2)
+        };
+        if has_offline_trusted {
+            let allow_sweep = now - last_sweep_ms >= 60_000;
+            if allow_sweep {
+                last_sweep_ms = now;
+            }
+            let _ = probe_trusted_devices(&app, &lan, None, allow_sweep).await;
+        }
+        tokio::time::sleep(Duration::from_secs(8)).await;
+    }
+}
+
+#[tauri::command]
+pub async fn lan_reconnect_all(app: AppHandle, lan: State<'_, LanState>) -> Result<usize, String> {
+    let count = probe_trusted_devices(&app, &lan, None, true).await;
+    emit_peers(&app);
+    Ok(count)
+}
+
+#[tauri::command]
+pub async fn lan_reconnect_peer(app: AppHandle, lan: State<'_, LanState>, device_id: String) -> Result<bool, String> {
+    let count = probe_trusted_devices(&app, &lan, Some(&device_id), true).await;
+    emit_peers(&app);
+    Ok(count > 0)
+}
+
+#[tauri::command]
+pub async fn lan_probe_addr(app: AppHandle, lan: State<'_, LanState>, addr: String) -> Result<PeerView, String> {
+    let target = parse_probe_addr(&addr)?;
+    let peer_id = probe_endpoint_hello(&app, &lan, &target, Duration::from_secs(4)).await?;
     let view = build_state_view(&lan.0.lock().unwrap());
-    view.peers.into_iter().find(|p| p.device_id == reply.device_id).ok_or_else(|| "未能登记该设备".into())
+    view.peers.into_iter().find(|p| p.device_id == peer_id).ok_or_else(|| "未能登记该设备".into())
 }
 
 #[tauri::command]
@@ -1675,6 +1877,12 @@ pub async fn lan_pair_request(app: AppHandle, paths: State<'_, Paths>, lan: Stat
     {
         let mut inner = lan.0.lock().unwrap();
         let now = now_ms();
+        let mut known_ips = inner
+            .trusted
+            .get(&reply.device_id)
+            .map(|t| t.known_ips.clone())
+            .unwrap_or_default();
+        push_known_ip(&mut known_ips, &ip);
         inner.trusted.insert(
             reply.device_id.clone(),
             TrustedPeer {
@@ -1685,6 +1893,7 @@ pub async fn lan_pair_request(app: AppHandle, paths: State<'_, Paths>, lan: Stat
                 pubkey_hex: reply.pubkey,
                 last_ip: ip,
                 last_port: reply.port,
+                known_ips,
                 last_seen_ts: now,
                 paired_ts: now,
             },
