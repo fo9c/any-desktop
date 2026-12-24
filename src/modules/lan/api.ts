@@ -9,6 +9,7 @@ export interface SelfInfo {
   os: string;
   fingerprint: string;
   port: number;
+  local_ips?: string[];
   discovery_ok: boolean;
   save_dir: string;
 }

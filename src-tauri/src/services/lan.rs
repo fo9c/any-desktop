@@ -83,6 +83,15 @@ fn pairing_code(pk_a: &str, pk_b: &str, challenge: &str) -> String {
     format!("{n:06}")
 }
 
+fn primary_local_ip() -> Option<String> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("8.8.8.8:80").ok()?;
+    match sock.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip.to_string()),
+        _ => None,
+    }
+}
+
 fn default_device_name() -> String {
     for var in ["HOSTNAME", "COMPUTERNAME"] {
         if let Ok(v) = std::env::var(var) {
@@ -230,6 +239,7 @@ pub struct SelfInfo {
     pub os: String,
     pub fingerprint: String,
     pub port: u16,
+    pub local_ips: Vec<String>,
     pub discovery_ok: bool,
     pub save_dir: String,
 }
@@ -493,6 +503,7 @@ fn build_state_view(inner: &Inner) -> LanStateView {
         os: current_os().into(),
         fingerprint: id.map(|x| x.fingerprint()).unwrap_or_default(),
         port: inner.port,
+        local_ips: primary_local_ip().into_iter().collect(),
         discovery_ok: inner.discovery_ok,
         save_dir: effective_save_dir(inner).to_string_lossy().into_owned(),
     };
