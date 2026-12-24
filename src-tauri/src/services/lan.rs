@@ -23,7 +23,8 @@ use tokio::sync::oneshot;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use super::accounts::restrict;
-use super::storage::{self, now_ms, Paths};
+use super::lan_sync::{self, SyncScopes, SyncSummary};
+use super::storage::{self, now_ms, Db, Paths};
 
 const DISCOVERY_PORT: u16 = 45821;
 const DISCOVERY_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 42, 99);
@@ -301,12 +302,24 @@ impl Identity {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LanConfig {
     pub enabled: bool,
     pub device_name: String,
     pub auto_accept_trusted: bool,
     pub save_dir: Option<String>,
+    #[serde(default = "default_true")]
+    pub auto_sync_trusted: bool,
+    #[serde(default = "default_true")]
+    pub sync_ledger: bool,
+    #[serde(default = "default_true")]
+    pub sync_subs: bool,
+    #[serde(default = "default_true")]
+    pub sync_config: bool,
 }
 
 impl Default for LanConfig {
@@ -316,6 +329,20 @@ impl Default for LanConfig {
             device_name: default_device_name(),
             auto_accept_trusted: true,
             save_dir: None,
+            auto_sync_trusted: true,
+            sync_ledger: true,
+            sync_subs: true,
+            sync_config: true,
+        }
+    }
+}
+
+impl LanConfig {
+    fn sync_scopes(&self) -> SyncScopes {
+        SyncScopes {
+            ledger: self.sync_ledger,
+            subs: self.sync_subs,
+            config: self.sync_config,
         }
     }
 }
@@ -400,6 +427,7 @@ pub struct LanStateView {
     pub peers: Vec<PeerView>,
     pub pending_pairs: Vec<PairRequestView>,
     pub transfers: Vec<TransferView>,
+    pub last_sync: Option<SyncSummary>,
 }
 
 // ---------- 协议消息 ----------
@@ -443,6 +471,8 @@ struct WireHeader {
     sha256: String,
     #[serde(default)]
     text: String,
+    #[serde(default)]
+    eph_pub: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -464,6 +494,8 @@ struct WireReply {
     pubkey: String,
     #[serde(default)]
     sig: String,
+    #[serde(default)]
+    eph_pub: String,
 }
 
 // ---------- 内部运行时状态 ----------
@@ -490,6 +522,8 @@ struct Inner {
     discovery_ok: bool,
     default_save_dir: PathBuf,
     last_emit_ms: HashMap<String, i64>,
+    last_sync: Option<SyncSummary>,
+    last_auto_sync_ms: HashMap<String, i64>,
 }
 
 impl Default for Inner {
@@ -506,6 +540,8 @@ impl Default for Inner {
             discovery_ok: false,
             default_save_dir: PathBuf::new(),
             last_emit_ms: HashMap::new(),
+            last_sync: None,
+            last_auto_sync_ms: HashMap::new(),
         }
     }
 }
@@ -679,6 +715,7 @@ fn build_state_view(inner: &Inner) -> LanStateView {
         peers,
         pending_pairs,
         transfers: inner.transfers.clone(),
+        last_sync: inner.last_sync.clone(),
     }
 }
 
@@ -718,16 +755,17 @@ fn record_peer_seen<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: Str
     if peer_id.is_empty() || port == 0 || pubkey_hex.len() != 64 {
         return;
     }
-    let changed = {
+    let (changed, should_auto_sync) = {
         let mut inner = lan.0.lock().unwrap();
         if inner.identity.as_ref().map(|x| x.device_id.as_str()) == Some(peer_id.as_str()) {
             return;
         }
         let now = now_ms();
         let prev = inner.seen.get(&peer_id);
+        let came_online = prev.map(|p| now - p.last_seen_ts > PEER_STALE_MS).unwrap_or(true);
         let changed = match prev {
             None => true,
-            Some(p) => p.name != name || p.ip != ip || p.port != port || now - p.last_seen_ts > PEER_STALE_MS,
+            Some(p) => p.name != name || p.ip != ip || p.port != port || came_online,
         };
         inner.seen.insert(
             peer_id.clone(),
@@ -741,6 +779,7 @@ fn record_peer_seen<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: Str
                 last_seen_ts: now,
             },
         );
+        let mut trigger_sync = false;
         if let Some(t) = inner.trusted.get_mut(&peer_id) {
             if t.pubkey_hex == pubkey_hex {
                 t.name = name;
@@ -748,12 +787,27 @@ fn record_peer_seen<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: Str
                 t.last_ip = ip;
                 t.last_port = port;
                 t.last_seen_ts = now;
+                if came_online && inner.config.auto_sync_trusted {
+                    let last = inner.last_auto_sync_ms.get(&peer_id).copied().unwrap_or(0);
+                    if now - last >= 30_000 {
+                        inner.last_auto_sync_ms.insert(peer_id.clone(), now);
+                        trigger_sync = true;
+                    }
+                }
             }
         }
-        changed
+        (changed, trigger_sync)
     };
     if changed {
         emit_peers(app);
+    }
+    if should_auto_sync {
+        let app_s = app.clone();
+        let lan_s = lan.clone();
+        let pid = peer_id;
+        tauri::async_runtime::spawn(async move {
+            let _ = sync_with_peer(&app_s, &lan_s, &pid).await;
+        });
     }
 }
 
@@ -975,6 +1029,7 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 pubkey: id.pubkey_hex,
                 sig,
                 message: String::new(),
+                ..empty_reply()
             };
             write_json_line(reader.get_mut(), &reply).await
         }
@@ -1044,6 +1099,7 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 pubkey: id.pubkey_hex,
                 sig,
                 message: if accepted { "已配对".into() } else { "对方拒绝或超时".into() },
+                ..empty_reply()
             };
             write_json_line(reader.get_mut(), &reply).await
         }
@@ -1257,6 +1313,79 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
             let _ = write_json_line(reader.get_mut(), &WireReply { ok: true, accepted: true, message: "已保存".into(), ..empty_reply() }).await;
             Ok(())
         }
+        "sync_exchange" => {
+            // 仅允许已信任设备同步，且必须通过 Ed25519 签名认证
+            let trusted_info = {
+                let inner = lan.0.lock().unwrap();
+                inner
+                    .trusted
+                    .get(&hdr.device_id)
+                    .map(|tp| (tp.pubkey_hex.clone(), tp.name.clone(), inner.config.sync_scopes()))
+            };
+            let Some((trusted_pk, peer_name, scopes)) = trusted_info else {
+                let reply = WireReply { ok: false, accepted: false, message: "仅支持已信任设备同步，请先配对".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+            let sig_msg = format!("sync:{}:{}", hdr.device_id, hdr.eph_pub);
+            if hdr.pubkey != trusted_pk || !verify_signature(&trusted_pk, &sig_msg, &hdr.sig) {
+                let reply = WireReply { ok: false, accepted: false, message: "同步身份校验失败".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            let Ok(peer_eph_vec) = hex_decode(&hdr.eph_pub) else {
+                let reply = WireReply { ok: false, accepted: false, message: "无效的会话公钥".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+            let Ok(peer_eph_arr): Result<[u8; 32], _> = peer_eph_vec.try_into() else {
+                let reply = WireReply { ok: false, accepted: false, message: "会话公钥长度无效".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+
+            let (my_eph_sec, my_eph_pub) = lan_sync::new_ephemeral_keypair();
+            let my_eph_hex = hex_encode(&my_eph_pub);
+            let key = id.signing_key()?;
+            let reply_sig = sign_message(&key, &format!("sync-reply:{}:{my_eph_hex}:{}", id.device_id, hdr.eph_pub));
+            let session_key = lan_sync::derive_session_key(&my_eph_sec, peer_eph_arr, &id.pubkey_hex, &trusted_pk);
+
+            let reply = WireReply {
+                ok: true,
+                accepted: true,
+                device_id: id.device_id,
+                name: self_name,
+                os: current_os().into(),
+                port: self_port,
+                pubkey: id.pubkey_hex,
+                sig: reply_sig,
+                eph_pub: my_eph_hex,
+                message: "ready".into(),
+            };
+            write_json_line(reader.get_mut(), &reply).await?;
+
+            // 1. 读对方的加密包（4 字节大端长度 + 密文，上限 64MB）
+            let remote_ct = read_framed_bytes(&mut reader, 64 * 1024 * 1024).await?;
+            let remote_bundle = lan_sync::decrypt_bundle(&session_key, &remote_ct)?;
+
+            // 2. 导出本机快照，再把对方快照合并进本机
+            let paths = app.state::<Paths>().inner().clone();
+            let db = app.state::<Db>();
+            let (local_bundle, summary) = {
+                let mut conn = db.0.lock().unwrap();
+                let local_b = lan_sync::export_bundle(&conn, &paths, &scopes)?;
+                let sum = lan_sync::merge_bundle(&mut conn, &paths, &remote_bundle, &scopes, &hdr.device_id, &peer_name)?;
+                (local_b, sum)
+            };
+
+            // 3. 加密发回本机快照给对方合并
+            let local_ct = lan_sync::encrypt_bundle(&session_key, &local_bundle)?;
+            write_framed_bytes(reader.get_mut(), &local_ct).await?;
+
+            {
+                let mut inner = lan.0.lock().unwrap();
+                inner.last_sync = Some(summary.clone());
+            }
+            let _ = app.emit("lan-sync-completed", &summary);
+            emit_peers(&app);
+            Ok(())
+        }
         _ => {
             let reply = WireReply { ok: false, accepted: false, message: "未知操作".into(), ..empty_reply() };
             write_json_line(reader.get_mut(), &reply).await
@@ -1275,7 +1404,33 @@ fn empty_reply() -> WireReply {
         port: 0,
         pubkey: String::new(),
         sig: String::new(),
+        eph_pub: String::new(),
     }
+}
+
+async fn write_framed_bytes<W: AsyncWriteExt + Unpin>(w: &mut W, data: &[u8]) -> Result<(), String> {
+    let len = u32::try_from(data.len()).map_err(|_| "同步数据包过大".to_string())?;
+    w.write_all(&len.to_be_bytes()).await.map_err(|e| e.to_string())?;
+    w.write_all(data).await.map_err(|e| e.to_string())?;
+    w.flush().await.map_err(|e| e.to_string())
+}
+
+async fn read_framed_bytes<R: AsyncReadExt + Unpin>(r: &mut R, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut len_buf = [0u8; 4];
+    tokio::time::timeout(Duration::from_secs(30), r.read_exact(&mut len_buf))
+        .await
+        .map_err(|_| "同步读取超时".to_string())?
+        .map_err(|e| format!("同步读取失败：{e}"))?;
+    let len = u32::from_be_bytes(len_buf) as usize;
+    if len == 0 || len > max_bytes {
+        return Err("同步数据包长度异常".into());
+    }
+    let mut buf = vec![0u8; len];
+    tokio::time::timeout(Duration::from_secs(60), r.read_exact(&mut buf))
+        .await
+        .map_err(|_| "同步接收超时".to_string())?
+        .map_err(|e| format!("同步接收失败：{e}"))?;
+    Ok(buf)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -1328,21 +1483,114 @@ pub fn lan_update_config(
     device_name: String,
     auto_accept_trusted: bool,
     save_dir: Option<String>,
+    auto_sync_trusted: Option<bool>,
+    sync_ledger: Option<bool>,
+    sync_subs: Option<bool>,
+    sync_config: Option<bool>,
 ) -> LanStateView {
     let view = {
         let mut inner = lan.0.lock().unwrap();
         let name = device_name.trim();
+        let prev = inner.config.clone();
         inner.config = LanConfig {
             enabled,
             device_name: if name.is_empty() { default_device_name() } else { name.to_string() },
             auto_accept_trusted,
             save_dir: save_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            auto_sync_trusted: auto_sync_trusted.unwrap_or(prev.auto_sync_trusted),
+            sync_ledger: sync_ledger.unwrap_or(prev.sync_ledger),
+            sync_subs: sync_subs.unwrap_or(prev.sync_subs),
+            sync_config: sync_config.unwrap_or(prev.sync_config),
         };
         save_config(&paths, &inner.config);
         build_state_view(&inner)
     };
     emit_peers(&app);
     view
+}
+
+async fn sync_with_peer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: &str) -> Result<SyncSummary, String> {
+    let (ip, port, peer_name, peer_pk, trusted) = peer_endpoint(lan, peer_id)?;
+    if !trusted {
+        return Err("请先与该设备配对信任后再同步数据".into());
+    }
+    let (id, self_name, self_port, scopes) = {
+        let inner = lan.0.lock().unwrap();
+        (
+            inner.identity.clone().ok_or("本机身份未就绪")?,
+            inner.config.device_name.clone(),
+            inner.port,
+            inner.config.sync_scopes(),
+        )
+    };
+
+    let (my_eph_sec, my_eph_pub) = lan_sync::new_ephemeral_keypair();
+    let my_eph_hex = hex_encode(&my_eph_pub);
+    let key = id.signing_key()?;
+    let sig = sign_message(&key, &format!("sync:{}:{my_eph_hex}", id.device_id));
+
+    let stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(format!("{ip}:{port}")))
+        .await
+        .map_err(|_| "连接超时，请确认对方已打开 Any".to_string())?
+        .map_err(|e| format!("无法连接对方：{e}"))?;
+    let _ = stream.set_nodelay(true);
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
+
+    let hdr = WireHeader {
+        op: "sync_exchange".into(),
+        device_id: id.device_id.clone(),
+        name: self_name,
+        os: current_os().into(),
+        port: self_port,
+        pubkey: id.pubkey_hex.clone(),
+        sig,
+        eph_pub: my_eph_hex.clone(),
+        ..empty_header()
+    };
+    write_json_line(reader.get_mut(), &hdr).await?;
+    let reply: WireReply = read_json_line(&mut reader).await?;
+    if !reply.ok || !reply.accepted {
+        return Err(if reply.message.is_empty() { "对方拒绝了同步".into() } else { reply.message });
+    }
+    let expected_sig_msg = format!("sync-reply:{}:{}:{my_eph_hex}", reply.device_id, reply.eph_pub);
+    if reply.pubkey != peer_pk || !verify_signature(&peer_pk, &expected_sig_msg, &reply.sig) {
+        return Err("对方同步身份验证失败".into());
+    }
+    let peer_eph_arr: [u8; 32] = hex_decode(&reply.eph_pub)?
+        .try_into()
+        .map_err(|_| "对方会话公钥无效".to_string())?;
+    let session_key = lan_sync::derive_session_key(&my_eph_sec, peer_eph_arr, &id.pubkey_hex, &peer_pk);
+
+    // 1. 导出本机加密包发送给对方
+    let paths = app.state::<Paths>().inner().clone();
+    let db = app.state::<Db>();
+    let local_bundle = {
+        let conn = db.0.lock().unwrap();
+        lan_sync::export_bundle(&conn, &paths, &scopes)?
+    };
+    let local_ct = lan_sync::encrypt_bundle(&session_key, &local_bundle)?;
+    write_framed_bytes(reader.get_mut(), &local_ct).await?;
+
+    // 2. 接收对方加密包并合并到本机
+    let remote_ct = read_framed_bytes(&mut reader, 64 * 1024 * 1024).await?;
+    let remote_bundle = lan_sync::decrypt_bundle(&session_key, &remote_ct)?;
+    let summary = {
+        let mut conn = db.0.lock().unwrap();
+        lan_sync::merge_bundle(&mut conn, &paths, &remote_bundle, &scopes, peer_id, &peer_name)?
+    };
+
+    {
+        let mut inner = lan.0.lock().unwrap();
+        inner.last_sync = Some(summary.clone());
+    }
+    let _ = app.emit("lan-sync-completed", &summary);
+    emit_peers(app);
+    Ok(summary)
+}
+
+#[tauri::command]
+pub async fn lan_sync_now(app: AppHandle, lan: State<'_, LanState>, peer_id: String) -> Result<SyncSummary, String> {
+    sync_with_peer(&app, &lan, &peer_id).await
 }
 
 #[tauri::command]
@@ -1970,6 +2218,7 @@ fn empty_header() -> WireHeader {
         size: 0,
         sha256: String::new(),
         text: String::new(),
+        eph_pub: String::new(),
     }
 }
 

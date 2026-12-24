@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Archive, ChevronRight, Database, Images, FileText, FolderOpen, HardDrive, PackageX, Settings2, Trash2 } from "lucide-react";
-import { confirm, message, save } from "@tauri-apps/plugin-dialog";
+import { Archive, ChevronRight, Database, Images, FileText, FolderOpen, HardDrive, PackageX, Settings2, Trash2, Upload } from "lucide-react";
+import { confirm, message, open as openDialog, save } from "@tauri-apps/plugin-dialog";
 import { Button, GroupedList, MetricCard, PageLayout, Section } from "../ui";
 import { dataApi, formatBytes, useStorageUsage } from "../services";
 import AccountsSection from "./AccountsSection";
@@ -22,6 +22,25 @@ export default function SettingsPage() {
     } catch (err) {
       setNote(`导出失败：${err}`);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function importBackup() {
+    const src = await openDialog({ title: "选择备份文件", multiple: false, filters: [{ name: "Zip", extensions: ["zip"] }] });
+    if (typeof src !== "string") return;
+    const ok = await confirm(`将从以下备份恢复数据库、配置和附件：\n${src}\n\n本机互联设备身份与配对信任会保留。恢复后将自动重启 Any。`, {
+      title: "从备份导入恢复",
+      kind: "warning",
+      okLabel: "导入并重启",
+      cancelLabel: "取消",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await dataApi.importBackup(src);
+    } catch (err) {
+      setNote(`导入失败：${err}`);
       setBusy(false);
     }
   }
@@ -93,6 +112,12 @@ export default function SettingsPage() {
               title: "导出备份",
               rightIcon: ChevronRight,
               onClick: busy ? undefined : exportBackup,
+            },
+            {
+              icon: Upload,
+              title: "从备份导入恢复",
+              rightIcon: ChevronRight,
+              onClick: busy ? undefined : importBackup,
             },
             {
               icon: Trash2,

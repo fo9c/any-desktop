@@ -336,8 +336,8 @@ pub fn ledger_account_save(db: State<'_, Db>, acc: AccountInput) -> Result<Accou
     let id = match acc.id {
         Some(id) => {
             tx.execute(
-                "UPDATE ledger_accounts SET grp=?1, name=?2, url=?3, username=?4, password=?5, note=?6, todo=?7, logo=?8, recovery=?9, todo_color=?11 WHERE id=?10",
-                params![vals.0, name, vals.1, vals.2, vals.3, vals.4, vals.5, logo, recovery, id, acc.todo_color.clamp(0, 5)],
+                "UPDATE ledger_accounts SET grp=?1, name=?2, url=?3, username=?4, password=?5, note=?6, todo=?7, logo=?8, recovery=?9, todo_color=?11, updated_ts=?12 WHERE id=?10",
+                params![vals.0, name, vals.1, vals.2, vals.3, vals.4, vals.5, logo, recovery, id, acc.todo_color.clamp(0, 5), now_ms()],
             )
             .map_err(err)?;
             id
@@ -603,8 +603,8 @@ pub fn ledger_ident_save(db: State<'_, Db>, ident: IdentInput) -> Result<Ident, 
     let kind = parent.as_ref().map(|p| p.1.as_str()).unwrap_or(kind);
     let id = match ident.id {
         Some(id) => {
-            conn.execute("UPDATE ledger_ids SET kind=?1, value=?2, password=?3, note=?4, platform=?5 WHERE id=?6", params![kind, value, password, note, platform, id]).map_err(err)?;
-            conn.execute("UPDATE ledger_ids SET kind=?1 WHERE parent_id=?2", params![kind, id]).map_err(err)?;
+            conn.execute("UPDATE ledger_ids SET kind=?1, value=?2, password=?3, note=?4, platform=?5, updated_ts=?7 WHERE id=?6", params![kind, value, password, note, platform, id, now_ms()]).map_err(err)?;
+            conn.execute("UPDATE ledger_ids SET kind=?1, updated_ts=?3 WHERE parent_id=?2", params![kind, id, now_ms()]).map_err(err)?;
             id
         }
         None => {

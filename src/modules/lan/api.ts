@@ -19,6 +19,21 @@ export interface LanConfig {
   device_name: string;
   auto_accept_trusted: boolean;
   save_dir: string | null;
+  auto_sync_trusted: boolean;
+  sync_ledger: boolean;
+  sync_subs: boolean;
+  sync_config: boolean;
+}
+
+export interface SyncSummary {
+  peer_id: string;
+  peer_name: string;
+  accounts_merged: number;
+  idents_merged: number;
+  files_merged: number;
+  subs_merged: number;
+  configs_merged: number;
+  ts: number;
 }
 
 export interface PeerView {
@@ -70,6 +85,7 @@ export interface LanStateView {
   peers: PeerView[];
   pending_pairs: PairRequestView[];
   transfers: TransferView[];
+  last_sync?: SyncSummary | null;
 }
 
 export const lanApi = {
@@ -80,6 +96,10 @@ export const lanApi = {
       deviceName: config.device_name,
       autoAcceptTrusted: config.auto_accept_trusted,
       saveDir: config.save_dir,
+      autoSyncTrusted: config.auto_sync_trusted,
+      syncLedger: config.sync_ledger,
+      syncSubs: config.sync_subs,
+      syncConfig: config.sync_config,
     }),
   probeAddr: (addr: string) => invoke<PeerView>("lan_probe_addr", { addr }),
   pairRequest: (peerId: string) => invoke<string>("lan_pair_request", { peerId }),
@@ -90,6 +110,7 @@ export const lanApi = {
   sendBytes: (peerId: string, fileName: string, dataB64: string) =>
     invoke<TransferView>("lan_send_bytes", { peerId, fileName, dataB64 }),
   sendClipboard: (peerId: string) => invoke<TransferView[]>("lan_send_clipboard", { peerId }),
+  syncNow: (peerId: string) => invoke<SyncSummary>("lan_sync_now", { peerId }),
   respondTransfer: (transferId: string, accept: boolean) => invoke<void>("lan_respond_transfer", { transferId, accept }),
   openFile: (transferId: string) => invoke<void>("lan_open_transfer_file", { transferId }),
   revealFile: (transferId: string) => invoke<void>("lan_reveal_transfer_file", { transferId }),
@@ -121,6 +142,7 @@ export function useLanState() {
     bind("lan-peers-changed", refresh);
     bind("lan-pair-request", refresh);
     bind("lan-transfers-cleared", refresh);
+    bind("lan-sync-completed", refresh);
     listen<TransferView>("lan-transfer-updated", (e) => {
       if (!alive) return;
       const item = e.payload;

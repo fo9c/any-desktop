@@ -119,9 +119,9 @@ function RollingNumber({ value, decimals, signed, reduced, from: start }: { valu
 function SlideText({ text, lineHeight, reduced, enter = false }: { text: string; lineHeight: number; reduced: boolean; enter?: boolean }) {
   if (reduced) return <>{text}</>;
   return (
-    <span className="inline-flex" style={{ height: lineHeight }}>
+    <span className="inline-flex items-center" style={{ height: lineHeight, fontFamily: "var(--font-num)", fontVariantNumeric: "tabular-nums" }}>
       {text.split("").map((ch, i) => (
-        <span key={i} className="relative inline-block overflow-hidden" style={{ height: lineHeight, lineHeight: `${lineHeight}px` }}>
+        <span key={i} className="relative inline-flex items-center justify-center overflow-hidden" style={{ height: lineHeight, lineHeight: `${lineHeight}px` }}>
           <AnimatePresence mode="popLayout" initial={enter}>
             <motion.span
               key={ch}
@@ -365,7 +365,7 @@ export default function Ticket(props: TicketProps) {
                 className="flex items-baseline"
                 style={{ marginTop: 8, opacity: dim ? 0.5 : 1, transition: "opacity 250ms var(--ease)" }}
               >
-                <span style={{ fontSize: 64, fontWeight: 700, lineHeight: "68px", letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ fontFamily: "var(--font-num)", fontSize: 64, fontWeight: 700, lineHeight: "68px", letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>
                   <RollingNumber value={value} decimals={kind === "software" ? 0 : decimals} signed={kind === "credits"} reduced={reduced} from={reveal && !reduced ? 0 : undefined} />
                 </span>
                 <span style={{ fontSize: 22, fontWeight: 500, color: "rgba(255,255,255,.6)", marginLeft: 6 }}>

@@ -85,6 +85,72 @@ pub fn export_backup(paths: State<'_, Paths>, db: State<'_, Db>, dest: String) -
     Ok(fs::metadata(&dest).map(|m| m.len()).unwrap_or(0))
 }
 
+/// 从备份 zip 导入并恢复数据（保留本机 secrets/ 设备身份与信任列表），完成后重启 App。
+#[tauri::command]
+pub fn import_backup<R: Runtime>(app: AppHandle<R>, src: String) -> Result<(), String> {
+    let src_path = PathBuf::from(&src);
+    if !src_path.is_file() {
+        return Err("找不到所选备份文件".into());
+    }
+    let file = fs::File::open(&src_path).map_err(|e| format!("无法打开备份文件：{e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| "不是有效的 Any 备份压缩包".to_string())?;
+
+    // 1. 先校验压缩包里确有 db/data.sqlite 且没有越界路径
+    let mut has_db = false;
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let Some(enclosed) = entry.enclosed_name() else {
+            return Err("备份包内存在非法路径，已中止导入".into());
+        };
+        if enclosed == Path::new("db/data.sqlite") {
+            has_db = true;
+        }
+    }
+    if !has_db {
+        return Err("备份包里缺少数据库（db/data.sqlite），无法导入".into());
+    }
+
+    // 2. 停后台任务并释放数据库文件句柄
+    monitor::stop_all(&app);
+    netwatch::stop_all(&app);
+    let paths = app.state::<Paths>().inner().clone();
+    {
+        let db = app.state::<Db>();
+        let mut conn = db.0.lock().unwrap();
+        *conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    }
+
+    // 3. 清理旧的 db / ledger_files（保留 secrets/ 不丢失本机互联配对）
+    for sub in ["db", "ledger_files"] {
+        let dir = paths.root.join(sub);
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    // 4. 安全解压到数据根目录（跳过 secrets/、cache/、tmp/）
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let Some(rel) = entry.enclosed_name() else { continue };
+        let first = rel.components().next().and_then(|c| c.as_os_str().to_str()).unwrap_or("");
+        if matches!(first, "secrets" | "cache" | "tmp") {
+            continue;
+        }
+        let target = paths.root.join(&rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut out = fs::File::create(&target).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        }
+    }
+    paths.ensure_layout().map_err(|e| e.to_string())?;
+    app.restart();
+}
+
 /// 删除整个数据根目录 → 重建空结构 → 重启 App。
 #[tauri::command]
 pub fn clear_all_data<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {

@@ -11,6 +11,7 @@ pub mod douyin;
 pub mod data_admin;
 pub mod http;
 pub mod lan;
+pub mod lan_sync;
 pub mod license;
 pub mod media_compat;
 pub mod modules;

@@ -39,9 +39,10 @@
   /* 顶栏渐进模糊的颜色层（与 --bg 一致） */
   --bg-rgb: 255 255 255;
 
-  /* 字体 */
-  --font-sans: -apple-system, "SF Pro Text", "PingFang SC", sans-serif;
-  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+  /* 字体（macOS 与 Windows 统一视觉层次和数字宽度） */
+  --font-sans: -apple-system, "SF Pro Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "SF Mono", "Cascadia Mono", "Consolas", ui-monospace, Menlo, monospace;
+  --font-num: -apple-system, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", "PingFang SC", sans-serif;
 
   /* 字号 / 行高 / 字重 */
   --fs-large-title: 28px; --lh-large-title: 34px; --fw-large-title: 700; --ls-large-title: -0.01em;

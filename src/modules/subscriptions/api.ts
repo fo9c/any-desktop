@@ -1,6 +1,7 @@
 // 订阅数据：模块级缓存（页面重新挂载先显示上次的值，再静默刷新，DESIGN.md §8.1）。
 import { useEffect, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { Group, Payment, Rates, Snapshot, Sub } from "./types";
 
 interface State {
@@ -49,6 +50,17 @@ export function useSubs() {
   useEffect(() => {
     reload().catch(() => {});
     loadRates();
+    let alive = true;
+    let off: (() => void) | undefined;
+    listen("lan-sync-completed", () => {
+      if (alive) reload().catch(() => {});
+    })
+      .then((f) => (alive ? (off = f) : f()))
+      .catch(() => {});
+    return () => {
+      alive = false;
+      off?.();
+    };
   }, []);
   return s;
 }

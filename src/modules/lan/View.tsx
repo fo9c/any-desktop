@@ -1,22 +1,27 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { confirm, open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  Archive,
+  ArrowLeftRight,
   ArrowUp,
   Check,
   ClipboardPaste,
   Copy,
+  Database,
   File as FileIcon,
   FolderOpen,
   Laptop,
   Link2,
+  Lock,
   Monitor,
   Paperclip,
   Plus,
   RefreshCw,
+  Send,
   Settings2,
   ShieldCheck,
   Trash2,
@@ -25,7 +30,7 @@ import {
 } from "lucide-react";
 import { Button, PageTitle } from "../../ui";
 import { usePageActive } from "../../lib/pageActive";
-import { formatBytes } from "../../services";
+import { dataApi, formatAgo, formatBytes } from "../../services";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, useLanState, type PeerView, type TransferView } from "./api";
 import "./lan.css";
@@ -70,7 +75,9 @@ function shortTime(ts: number): string {
 export default function LanView({ module }: { module: ModuleDef }) {
   const active = usePageActive();
   const { state, setState, refresh } = useLanState();
+  const [tab, setTab] = useState<"transfer" | "sync">("transfer");
   const [selectedId, setSelectedId] = useState<string>("");
+  const [syncBusy, setSyncBusy] = useState(false);
   const [text, setText] = useState("");
   const [probeOpen, setProbeOpen] = useState(false);
   const [probeAddr, setProbeAddr] = useState("");
@@ -179,7 +186,7 @@ export default function LanView({ module }: { module: ModuleDef }) {
   const streamItems = useMemo(() => {
     const all = state?.transfers ?? [];
     const filtered = selectedId ? all.filter((t) => t.peer_id === selectedId || t.status === "pending") : all;
-    return [...filtered].reverse();
+    return [...filtered].sort((a, b) => a.ts - b.ts);
   }, [state?.transfers, selectedId]);
 
   useEffect(() => {
@@ -371,6 +378,68 @@ export default function LanView({ module }: { module: ModuleDef }) {
     }
   }
 
+  async function runSyncNow() {
+    if (!selectedPeer) {
+      flash("err", "请先选择一台已信任的配对设备");
+      return;
+    }
+    if (!selectedPeer.trusted) {
+      flash("err", "安全同步仅支持已配对信任的设备，请先点上方「配对」");
+      return;
+    }
+    setSyncBusy(true);
+    flash("info", `正在与「${selectedPeer.name}」端到端加密同步…`);
+    try {
+      const sum = await lanApi.syncNow(selectedPeer.device_id);
+      const total = sum.accounts_merged + sum.idents_merged + sum.subs_merged + sum.files_merged + sum.configs_merged;
+      flash(
+        "ok",
+        total > 0
+          ? `同步完成：合入 ${sum.accounts_merged} 个账号、${sum.idents_merged} 条绑定项、${sum.subs_merged} 条订阅、${sum.files_merged} 个附件`
+          : `已与「${selectedPeer.name}」对齐，两边数据已是最新`,
+      );
+      refresh();
+    } catch (err) {
+      flash("err", `同步失败：${err}`);
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function exportBackupHere() {
+    const name = await dataApi.backupFileName();
+    const dest = await saveDialog({ defaultPath: name, title: "导出备份", filters: [{ name: "Zip", extensions: ["zip"] }] });
+    if (!dest) return;
+    setSyncBusy(true);
+    try {
+      const size = await dataApi.exportBackup(dest);
+      flash("ok", `已导出备份（${formatBytes(size)}）：${dest}`);
+    } catch (err) {
+      flash("err", `导出失败：${err}`);
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function importBackupHere() {
+    const src = await openDialog({ title: "选择备份文件", multiple: false, filters: [{ name: "Zip", extensions: ["zip"] }] });
+    if (typeof src !== "string") return;
+    const ok = await confirm(`将从以下备份恢复数据库、配置和附件：\n${src}\n\n本机互联身份与配对信任会保留，恢复后自动重启 Any。`, {
+      title: "从备份导入恢复",
+      kind: "warning",
+      okLabel: "导入并重启",
+      cancelLabel: "取消",
+    });
+    if (!ok) return;
+    setSyncBusy(true);
+    try {
+      await dataApi.importBackup(src);
+    } catch (err) {
+      flash("err", `导入失败：${err}`);
+      setSyncBusy(false);
+    }
+  }
+
   const hasDoneHistory = (state?.transfers ?? []).some(
     (t) => t.status === "done" || t.status === "rejected" || t.status === "failed",
   );
@@ -466,7 +535,7 @@ export default function LanView({ module }: { module: ModuleDef }) {
                   value={probeAddr}
                   onChange={(e) => setProbeAddr(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void connectAndPair()}
-                  placeholder="输入对方 IP（如 192.168.0.101），回车直连并配对"
+                  placeholder="对方 IP（如 192.168.0.101），回车直连配对"
                   spellCheck={false}
                   className="lan-drawer-input"
                 />
@@ -516,6 +585,20 @@ export default function LanView({ module }: { module: ModuleDef }) {
               </motion.div>
             )}
           </AnimatePresence>
+        </div>
+
+        {/* 模式切换：独立一行左对齐，窄窗口下绝不挤压标题与操作栏 */}
+        <div className="lan-subbar">
+          <div className="lan-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === "transfer"} onClick={() => setTab("transfer")} className={`lan-tab ${tab === "transfer" ? "on" : ""}`}>
+              <Send size={12} />
+              <span>互传</span>
+            </button>
+            <button type="button" role="tab" aria-selected={tab === "sync"} onClick={() => setTab("sync")} className={`lan-tab ${tab === "sync" ? "on" : ""}`}>
+              <ArrowLeftRight size={12} />
+              <span>数据同步</span>
+            </button>
+          </div>
         </div>
 
         {/* 来电式配对确认横幅 */}
@@ -615,134 +698,256 @@ export default function LanView({ module }: { module: ModuleDef }) {
           </button>
         </div>
 
-        {/* 互传主画布 */}
-        <div className={`lan-stage ${dragOver ? "drag" : ""}`}>
-          <AnimatePresence>
-            {dragOver && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="lan-drag-mask"
-              >
-                <div className="lan-drag-icon">
-                  <Upload size={24} />
-                </div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text)" }}>
-                  {selectedPeer ? `松手发送给「${selectedPeer.name}」` : "请先在上方选中一台设备"}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+        {/* 主内容区：按顶部「互传 / 数据同步」切换 */}
+        {tab === "transfer" ? (
+          <div className={`lan-stage ${dragOver ? "drag" : ""}`}>
+            <AnimatePresence>
+              {dragOver && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="lan-drag-mask"
+                >
+                  <div className="lan-drag-icon">
+                    <Upload size={24} />
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text)" }}>
+                    {selectedPeer ? `松手发送给「${selectedPeer.name}」` : "请先在上方选中一台设备"}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          {/* 画布顶条 */}
-          <div className="lan-stage-bar">
-            <div className={`lan-stage-title ${notice?.kind === "ok" ? "ok" : notice?.kind === "err" ? "err" : ""}`}>
-              {notice ? (
-                <span>{notice.text}</span>
-              ) : selectedPeer ? (
-                <>
-                  <span>拖入文件 · {PASTE_KEY} 粘贴截图或文字即发</span>
-                  {selectedPeer.trusted && (
-                    <span className="lan-badge">
-                      <ShieldCheck size={11} />
-                      已信任
-                    </span>
-                  )}
-                </>
-              ) : (
-                <span>等待发现设备，或点右上角 IP 连接</span>
+            {/* 画布顶条 */}
+            <div className="lan-stage-bar">
+              <div className={`lan-stage-title ${notice?.kind === "ok" ? "ok" : notice?.kind === "err" ? "err" : ""}`}>
+                {notice ? (
+                  <span>{notice.text}</span>
+                ) : selectedPeer ? (
+                  <>
+                    <span>拖入文件 · {PASTE_KEY} 粘贴截图或文字即发</span>
+                    {selectedPeer.trusted && (
+                      <span className="lan-badge">
+                        <ShieldCheck size={11} />
+                        已信任
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span>等待发现设备，或点右上角 IP 连接</span>
+                )}
+              </div>
+              {hasDoneHistory && (
+                <button type="button" onClick={() => void lanApi.clearTransfers()} className="lan-clear-btn">
+                  <Trash2 size={12} />
+                  <span>清屏</span>
+                </button>
               )}
             </div>
-            {hasDoneHistory && (
-              <button type="button" onClick={() => void lanApi.clearTransfers()} className="lan-clear-btn">
-                <Trash2 size={12} />
-                <span>清屏</span>
-              </button>
-            )}
-          </div>
 
-          {/* 气泡 / 文件流 */}
-          <div className="lan-feed">
-            {streamItems.length === 0 ? (
-              <button type="button" onClick={() => void pickAndSendFiles()} className="lan-empty">
-                <div className="lan-empty-icon">
-                  <Upload size={22} strokeWidth={1.7} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-                    {selectedPeer ? `上传文件，或直接 ${PASTE_KEY} 粘贴截图即发` : "连接设备后，上传或粘贴即可直接发送"}
+            {/* 气泡 / 文件流 */}
+            <div className="lan-feed">
+              {streamItems.length === 0 ? (
+                <button type="button" onClick={() => void pickAndSendFiles()} className="lan-empty">
+                  <div className="lan-empty-icon">
+                    <Upload size={22} strokeWidth={1.7} />
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
-                    支持拖入多文件、截完图直接 {PASTE_KEY} 发出、以及下方发送文字与剪贴板
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
+                      {selectedPeer ? `上传文件，或直接 ${PASTE_KEY} 粘贴截图即发` : "连接设备后，上传或粘贴即可直接发送"}
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
+                      支持拖入多文件、截完图直接 {PASTE_KEY} 发出、以及下方发送文字与剪贴板
+                    </div>
                   </div>
-                </div>
-              </button>
-            ) : (
-              <>
-                {streamItems.map((item) => (
-                  <TransferBubble
-                    key={item.id}
-                    item={item}
-                    copied={copiedKey === item.id}
-                    onCopy={() => item.text && void copyRaw(item.id, item.text)}
-                    onOpen={() => void lanApi.openFile(item.id).catch((e) => flash("err", String(e)))}
-                    onReveal={() => void lanApi.revealFile(item.id).catch((e) => flash("err", String(e)))}
-                    onRespond={(accept) => void lanApi.respondTransfer(item.id, accept)}
-                  />
-                ))}
-                <div ref={feedEndRef} />
-              </>
-            )}
-          </div>
+                </button>
+              ) : (
+                <>
+                  {streamItems.map((item) => (
+                    <TransferBubble
+                      key={item.id}
+                      item={item}
+                      copied={copiedKey === item.id}
+                      onCopy={() => item.text && void copyRaw(item.id, item.text)}
+                      onOpen={() => void lanApi.openFile(item.id).catch((e) => flash("err", String(e)))}
+                      onReveal={() => void lanApi.revealFile(item.id).catch((e) => flash("err", String(e)))}
+                      onRespond={(accept) => void lanApi.respondTransfer(item.id, accept)}
+                    />
+                  ))}
+                  <div ref={feedEndRef} />
+                </>
+              )}
+            </div>
 
-          {/* 底部发送栏 */}
-          <div className="lan-composer-wrap">
-            <div className="lan-composer">
-              <button
-                type="button"
-                title="选择文件发送"
-                disabled={!selectedId || busy}
-                onClick={() => void pickAndSendFiles()}
-                className="lan-tool-btn"
-              >
-                <Paperclip size={16} />
-              </button>
-              <textarea
-                ref={inputRef}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void sendTextNow();
-                  }
-                }}
-                placeholder={selectedPeer ? `发给 ${selectedPeer.name}（回车发送，Shift+回车换行）…` : "先在上方选中一台设备…"}
-                rows={1}
-                className="lan-composer-input"
-              />
-              <button
-                type="button"
-                title="一键发送剪贴板（支持截图、复制的文件或文字）"
-                disabled={!selectedId || busy}
-                onClick={() => void sendClipboardNow()}
-                className="lan-tool-btn"
-              >
-                <ClipboardPaste size={15} />
-              </button>
-              <button
-                type="button"
-                title="发送"
-                disabled={!selectedId || !text.trim() || busy}
-                onClick={() => void sendTextNow()}
-                className="lan-send-btn"
-              >
-                <ArrowUp size={16} strokeWidth={2.2} />
-              </button>
+            {/* 底部发送栏 */}
+            <div className="lan-composer-wrap">
+              <div className="lan-composer">
+                <button
+                  type="button"
+                  title="选择文件发送"
+                  disabled={!selectedId || busy}
+                  onClick={() => void pickAndSendFiles()}
+                  className="lan-tool-btn"
+                >
+                  <Paperclip size={16} />
+                </button>
+                <textarea
+                  ref={inputRef}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void sendTextNow();
+                    }
+                  }}
+                  placeholder={selectedPeer ? `发给 ${selectedPeer.name}（回车发送，Shift+回车换行）…` : "先在上方选中一台设备…"}
+                  rows={1}
+                  className="lan-composer-input"
+                />
+                <button
+                  type="button"
+                  title="一键发送剪贴板（支持截图、复制的文件或文字）"
+                  disabled={!selectedId || busy}
+                  onClick={() => void sendClipboardNow()}
+                  className="lan-tool-btn"
+                >
+                  <ClipboardPaste size={15} />
+                </button>
+                <button
+                  type="button"
+                  title="发送"
+                  disabled={!selectedId || !text.trim() || busy}
+                  onClick={() => void sendTextNow()}
+                  className="lan-send-btn"
+                >
+                  <ArrowUp size={16} strokeWidth={2.2} />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="lan-sync-wrap">
+            {/* 局域网端到端加密同步卡片 */}
+            <div className="lan-sync-card">
+              <div className="lan-sync-hero">
+                <div className="lan-sync-hero-left">
+                  <div className="lan-sync-icon">
+                    <Lock size={19} strokeWidth={1.9} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, color: "var(--text)" }}>
+                      <span>局域网端到端加密同步</span>
+                      <span className="lan-badge">X25519 · ChaCha20</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 3 }}>
+                      {notice
+                        ? notice.text
+                        : state?.last_sync
+                          ? `上次与「${state.last_sync.peer_name}」同步于 ${formatAgo(state.last_sync.ts)}`
+                          : selectedPeer?.trusted
+                            ? `目标设备：${selectedPeer.name}（${selectedPeer.ip}）· 仅在已信任设备间直连加密同步`
+                            : "请先在上方连接并配对信任你的另一台设备"}
+                    </div>
+                  </div>
+                </div>
+                <Button variant="primary" disabled={syncBusy || !selectedPeer?.trusted} onClick={() => void runSyncNow()}>
+                  <RefreshCw size={14} className={syncBusy ? "animate-spin" : ""} />
+                  {syncBusy ? "正在同步…" : "立即双向同步"}
+                </Button>
+              </div>
+
+              {state && (
+                <div className="lan-sync-rows">
+                  <button
+                    type="button"
+                    className="lan-sync-row clickable"
+                    onClick={() => void saveConfig({ auto_sync_trusted: !state.config.auto_sync_trusted })}
+                  >
+                    <div className="lan-sync-row-left">
+                      <div>
+                        <div className="lan-sync-row-title">回到同一 Wi-Fi 时自动同步</div>
+                        <div className="lan-sync-row-sub">发现已信任设备上线后自动静默加密双向合并</div>
+                      </div>
+                    </div>
+                    <span className={`lan-switch ${state.config.auto_sync_trusted ? "on" : ""}`} />
+                  </button>
+                  <button
+                    type="button"
+                    className="lan-sync-row clickable"
+                    onClick={() => void saveConfig({ sync_ledger: !state.config.sync_ledger })}
+                  >
+                    <div className="lan-sync-row-left">
+                      <div>
+                        <div className="lan-sync-row-title">账号台账与附件</div>
+                        <div className="lan-sync-row-sub">同步账号密码、邮箱/手机/社交绑定与恢复码附件</div>
+                      </div>
+                    </div>
+                    <span className={`lan-switch ${state.config.sync_ledger ? "on" : ""}`} />
+                  </button>
+                  <button
+                    type="button"
+                    className="lan-sync-row clickable"
+                    onClick={() => void saveConfig({ sync_subs: !state.config.sync_subs })}
+                  >
+                    <div className="lan-sync-row-left">
+                      <div>
+                        <div className="lan-sync-row-title">订阅管理</div>
+                        <div className="lan-sync-row-sub">同步订阅分组、项目金额、到期日与续费记录</div>
+                      </div>
+                    </div>
+                    <span className={`lan-switch ${state.config.sync_subs ? "on" : ""}`} />
+                  </button>
+                  <button
+                    type="button"
+                    className="lan-sync-row clickable"
+                    onClick={() => void saveConfig({ sync_config: !state.config.sync_config })}
+                  >
+                    <div className="lan-sync-row-left">
+                      <div>
+                        <div className="lan-sync-row-title">基础配置</div>
+                        <div className="lan-sync-row-sub">同步汇率偏好与网络监控配置（不同步缓存和日志）</div>
+                      </div>
+                    </div>
+                    <span className={`lan-switch ${state.config.sync_config ? "on" : ""}`} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 本地备份导入与导出卡片 */}
+            <div className="lan-sync-card">
+              <div className="lan-sync-hero" style={{ borderBottom: 0 }}>
+                <div className="lan-sync-hero-left">
+                  <div className="lan-sync-icon" style={{ background: "var(--fill-search)", color: "var(--text-2)" }}>
+                    <Database size={18} strokeWidth={1.8} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text)" }}>本地备份与离线迁移</div>
+                    <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 3 }}>
+                      导出或导入完整 .zip 备份包（导入时保留本机设备配对信息）
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  <Button variant="secondary" disabled={syncBusy} onClick={() => void exportBackupHere()}>
+                    <Archive size={14} />
+                    导出备份
+                  </Button>
+                  <Button variant="secondary" disabled={syncBusy} onClick={() => void importBackupHere()}>
+                    <Upload size={14} />
+                    导入恢复
+                  </Button>
+                  <Button variant="secondary" onClick={() => void dataApi.reveal()}>
+                    <FolderOpen size={14} />
+                    数据目录
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

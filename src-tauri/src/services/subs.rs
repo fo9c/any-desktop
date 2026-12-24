@@ -242,7 +242,7 @@ pub fn subs_group_save(db: State<'_, Db>, id: Option<i64>, name: String, color: 
     let conn = db.0.lock().map_err(err)?;
     let id = match id {
         Some(id) => {
-            conn.execute("UPDATE sub_groups SET name = ?1, color = COALESCE(?2, color) WHERE id = ?3", params![name, color, id]).map_err(err)?;
+            conn.execute("UPDATE sub_groups SET name = ?1, color = COALESCE(?2, color), updated_ts = ?4 WHERE id = ?3", params![name, color, id, now_ms()]).map_err(err)?;
             id
         }
         None => {
@@ -288,8 +288,8 @@ pub fn subs_save(db: State<'_, Db>, sub: SubInput) -> Result<Sub, String> {
     let id = match sub.id {
         Some(id) => {
             conn.execute(
-                "UPDATE subs SET group_id=?1, name=?2, domain=?3, logo=COALESCE(?4, logo), amount=?5, currency=?6, cycle=?7, start_date=?8, due_date=?9 WHERE id=?10",
-                params![sub.group_id, name, sub.domain, logo, sub.amount, sub.currency, sub.cycle, sub.start_date, sub.due_date, id],
+                "UPDATE subs SET group_id=?1, name=?2, domain=?3, logo=COALESCE(?4, logo), amount=?5, currency=?6, cycle=?7, start_date=?8, due_date=?9, updated_ts=?11 WHERE id=?10",
+                params![sub.group_id, name, sub.domain, logo, sub.amount, sub.currency, sub.cycle, sub.start_date, sub.due_date, id, now_ms()],
             )
             .map_err(err)?;
             id

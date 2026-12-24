@@ -207,6 +207,7 @@ export const dataApi = {
   reveal: () => invoke("reveal_data_root"),
   backupFileName: () => invoke<string>("backup_file_name"),
   exportBackup: (dest: string) => invoke<number>("export_backup", { dest }),
+  importBackup: (src: string) => invoke("import_backup", { src }),
   clearAll: () => invoke("clear_all_data"),
   uninstallPlan: () => invoke<UninstallPlan>("get_uninstall_plan"),
   uninstall: () => invoke<string[]>("uninstall"),
