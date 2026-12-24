@@ -87,16 +87,26 @@ export default function OverlayScrollbar({
     }
 
     if (!scrollEl) return;
+    let raf = 0;
+    const scheduleRecompute = () => {
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          recompute();
+        });
+      }
+    };
     recompute();
     scrollEl.addEventListener("scroll", onScroll, { passive: true });
 
-    const ro = new ResizeObserver(recompute);
+    const ro = new ResizeObserver(scheduleRecompute);
     ro.observe(scrollEl);
     if (scrollEl.firstElementChild) ro.observe(scrollEl.firstElementChild);
 
     return () => {
       scrollEl.removeEventListener("scroll", onScroll);
       ro.disconnect();
+      if (raf) cancelAnimationFrame(raf);
       if (hideTimerRef.current != null)
         window.clearTimeout(hideTimerRef.current);
     };

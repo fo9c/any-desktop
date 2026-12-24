@@ -217,6 +217,40 @@ pub fn copy_files(app: &tauri::AppHandle, paths: Vec<PathBuf>) -> Result<(), Str
     }
 }
 
+/// 跨平台把图片复制到系统剪贴板（微信/QQ/浏览器可直接粘贴出图）。
+pub fn copy_image(app: &tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        copy_files(app, vec![path])
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        if let Ok(img) = image::open(&path) {
+            let rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let data = arboard::ImageData {
+                    width: w as usize,
+                    height: h as usize,
+                    bytes: std::borrow::Cow::Owned(rgba.into_raw()),
+                };
+                if cb.set_image(data).is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            return copy_files_win(&[path]);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Err("无法复制图片到剪贴板".into())
+        }
+    }
+}
+
 /// 跨平台从系统剪贴板读图（支持文件复制与截图位图）。
 pub fn paste_image(app: &tauri::AppHandle, dir: PathBuf) -> Result<PathBuf, String> {
     #[cfg(target_os = "macos")]

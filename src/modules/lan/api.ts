@@ -112,6 +112,7 @@ export const lanApi = {
   sendClipboard: (peerId: string) => invoke<TransferView[]>("lan_send_clipboard", { peerId }),
   syncNow: (peerId: string) => invoke<SyncSummary>("lan_sync_now", { peerId }),
   respondTransfer: (transferId: string, accept: boolean) => invoke<void>("lan_respond_transfer", { transferId, accept }),
+  copyFile: (transferId: string) => invoke<void>("lan_copy_transfer_file", { transferId }),
   openFile: (transferId: string) => invoke<void>("lan_open_transfer_file", { transferId }),
   revealFile: (transferId: string) => invoke<void>("lan_reveal_transfer_file", { transferId }),
   clearTransfers: () => invoke<void>("lan_clear_transfers"),

@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { useState } from "react";
 import { Search, Settings, type LucideIcon } from "lucide-react";
-import { motionTokens } from "../lib/motion";
 import { isWindows } from "../lib/platform";
 import { iconByName } from "../ui/Icon";
 import { StatusDot, Squircle } from "../ui";
@@ -23,8 +21,6 @@ function NavRow({
   highlighted,
   status,
   onSelect,
-  registerRef,
-  onPressStart,
 }: {
   id: PageId;
   label: string;
@@ -32,36 +28,19 @@ function NavRow({
   highlighted: boolean;
   status?: Status;
   onSelect: (id: PageId) => void;
-  registerRef: (id: PageId, el: HTMLButtonElement | null) => void;
-  onPressStart: (id: PageId, el: HTMLButtonElement) => void;
 }) {
   return (
     <button
       type="button"
-      ref={(el) => registerRef(id, el)}
-      onPointerDown={(e) => onPressStart(id, e.currentTarget)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") onSelect(id);
-      }}
-      className="relative flex h-[32px] w-full items-center gap-2 rounded-control px-2 text-left text-body text-text transition-colors duration-fast ease-standard"
+      onClick={() => onSelect(id)}
+      className={`relative flex h-[32px] w-full items-center gap-2 rounded-control px-2 text-left text-body transition-colors duration-fast ease-standard ${
+        highlighted ? "bg-fill-selected text-accent" : "text-text hover:bg-[color-mix(in_srgb,var(--fill-selected)_60%,transparent)]"
+      }`}
     >
-      {highlighted && (
-        <motion.span
-          layoutId="nav-selected"
-          className="absolute inset-0 rounded-control bg-fill-selected"
-          transition={motionTokens.fast}
-        />
-      )}
-      <Icon size={16} className={`relative shrink-0 ${highlighted ? "text-accent" : "text-text-2"}`} />
-      {/* 选中不换字重：换字重会让字形宽度和基线差零点几像素，选中时文字会跳一下；用极细描边加粗，不影响排版 */}
-      <span
-        className={`relative min-w-0 flex-1 truncate ${highlighted ? "text-accent" : ""}`}
-        style={{ WebkitTextStroke: highlighted ? "0.35px currentColor" : "0px transparent" }}
-      >
-        {label}
-      </span>
+      <Icon size={16} className={`shrink-0 ${highlighted ? "text-accent" : "text-text-2"}`} />
+      <span className={`min-w-0 flex-1 truncate ${highlighted ? "font-medium" : ""}`}>{label}</span>
       {status && status !== "ok" && (
-        <span className="relative">
+        <span>
           <StatusDot status={status} />
         </span>
       )}
@@ -90,55 +69,9 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
   const home = modules.find((m) => m.id === HOME_ID);
   const statuses = useAllStatuses();
 
-  const [pressId, setPressId] = useState<PageId | null>(null);
-  const [overPressed, setOverPressed] = useState(false);
-  const pressElRef = useRef<HTMLButtonElement | null>(null);
-  const pressIdRef = useRef<PageId | null>(null);
-  const rowElsRef = useRef<Map<PageId, HTMLButtonElement>>(new Map());
-
-  function registerRef(id: PageId, el: HTMLButtonElement | null) {
-    if (el) rowElsRef.current.set(id, el);
-    else rowElsRef.current.delete(id);
-  }
-
-  function handlePressStart(id: PageId, el: HTMLButtonElement) {
-    pressElRef.current = el;
-    pressIdRef.current = id;
-    setPressId(id);
-    setOverPressed(true);
-  }
-
-  useEffect(() => {
-    if (pressId == null) return;
-    function isInside(x: number, y: number) {
-      const el = pressElRef.current;
-      if (!el) return false;
-      const r = el.getBoundingClientRect();
-      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-    }
-    function onMove(e: PointerEvent) {
-      setOverPressed(isInside(e.clientX, e.clientY));
-    }
-    function onUp(e: PointerEvent) {
-      if (isInside(e.clientX, e.clientY) && pressIdRef.current) {
-        onSelect(pressIdRef.current);
-      }
-      setPressId(null);
-      setOverPressed(false);
-      pressElRef.current = null;
-      pressIdRef.current = null;
-    }
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
-  }, [pressId, onSelect]);
-
-  const highlighted = pressId != null ? (overPressed ? pressId : current) : current;
+  const selectPage = (id: PageId) => {
+    if (id !== current) onSelect(id);
+  };
 
   // 搜索：按页面名和别名筛选侧栏；回车打开第一项
   const [q, setQ] = useState("");
@@ -148,26 +81,10 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
     .filter((m): m is NonNullable<typeof m> => !!m)
     .find((m) => hit(m.id, m.title));
   const settingsHit = hit("settings", "设置");
-
   const winMode = isWindows();
 
-  return (
-    <div
-      className="fixed bottom-2 left-2 top-2 w-[220px]"
-      style={{
-        filter: "drop-shadow(0 8px 24px var(--glass-shadow)) drop-shadow(0 1px 2px var(--glass-shadow-near))",
-      }}
-    >
-    <Squircle
-      radius={16}
-      rim
-      className="flex h-full w-full flex-col"
-      style={{
-        background: winMode ? "var(--win-sidebar-bg)" : "var(--glass-tint)",
-        backdropFilter: winMode ? undefined : "blur(24px) saturate(180%)",
-        WebkitBackdropFilter: winMode ? undefined : "blur(24px) saturate(180%)",
-      }}
-    >
+  const innerContent = (
+    <>
       {/* 顶部高光 */}
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[45%]"
@@ -205,7 +122,7 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 const id = firstHit?.id ?? (settingsHit ? "settings" : null);
                 if (id) {
-                  onSelect(id);
+                  selectPage(id);
                   setQ("");
                   (e.target as HTMLInputElement).blur();
                 }
@@ -218,15 +135,13 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
 
       <nav className="mt-3 flex-1 overflow-y-auto px-2">
         {home && hit(home.id, home.title) && (
-        <NavRow
-          id={home.id}
-          label={home.title}
-          icon={iconByName(home.icon)}
-          highlighted={highlighted === home.id}
-          onSelect={onSelect}
-          registerRef={registerRef}
-          onPressStart={handlePressStart}
-        />
+          <NavRow
+            id={home.id}
+            label={home.title}
+            icon={iconByName(home.icon)}
+            highlighted={current === home.id}
+            onSelect={selectPage}
+          />
         )}
         {groupOrder.map((g) => {
           const items = modules.filter((m) => m.group === g && m.id !== HOME_ID && hit(m.id, m.title));
@@ -240,11 +155,9 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
                   id={m.id}
                   label={m.title}
                   icon={iconByName(m.icon)}
-                  highlighted={highlighted === m.id}
+                  highlighted={current === m.id}
                   status={statuses[m.id]?.status}
-                  onSelect={onSelect}
-                  registerRef={registerRef}
-                  onPressStart={handlePressStart}
+                  onSelect={selectPage}
                 />
               ))}
             </div>
@@ -258,13 +171,49 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
           id="settings"
           label="设置"
           icon={Settings}
-          highlighted={highlighted === "settings"}
-          onSelect={onSelect}
-          registerRef={registerRef}
-          onPressStart={handlePressStart}
+          highlighted={current === "settings"}
+          onSelect={selectPage}
         />
       </div>
-    </Squircle>
+    </>
+  );
+
+  // Windows WebView2 下避开 filter:drop-shadow + SVG clip-path 叠层，消除字形重影与高频点击卡死
+  if (winMode) {
+    return (
+      <aside className="fixed bottom-2 left-2 top-2 w-[220px]">
+        <div
+          className="relative flex h-full w-full flex-col overflow-hidden rounded-[16px]"
+          style={{
+            background: "var(--win-sidebar-bg)",
+            boxShadow: "0 6px 20px var(--glass-shadow), 0 1px 2px var(--glass-shadow-near), inset 0 0 0 1px var(--line)",
+          }}
+        >
+          {innerContent}
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <div
+      className="fixed bottom-2 left-2 top-2 w-[220px]"
+      style={{
+        filter: "drop-shadow(0 8px 24px var(--glass-shadow)) drop-shadow(0 1px 2px var(--glass-shadow-near))",
+      }}
+    >
+      <Squircle
+        radius={16}
+        rim
+        className="flex h-full w-full flex-col"
+        style={{
+          background: "var(--glass-tint)",
+          backdropFilter: "blur(24px) saturate(180%)",
+          WebkitBackdropFilter: "blur(24px) saturate(180%)",
+        }}
+      >
+        {innerContent}
+      </Squircle>
     </div>
   );
 }

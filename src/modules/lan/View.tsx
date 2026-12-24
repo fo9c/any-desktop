@@ -33,11 +33,11 @@ import { usePageActive } from "../../lib/pageActive";
 import { dataApi, formatAgo, formatBytes } from "../../services";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, useLanState, type PeerView, type TransferView } from "./api";
+import { isWindows } from "../../lib/platform";
 import "./lan.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
-const IS_MAC = /Mac/i.test(navigator.platform);
-const PASTE_KEY = IS_MAC ? "⌘V" : "Ctrl+V";
+const PASTE_KEY = !isWindows() && /Mac/i.test(navigator.platform) ? "⌘V" : "Ctrl+V";
 
 function formatSpeed(bps?: number | null): string {
   if (!bps || bps <= 0) return "";
@@ -770,6 +770,12 @@ export default function LanView({ module }: { module: ModuleDef }) {
                       item={item}
                       copied={copiedKey === item.id}
                       onCopy={() => item.text && void copyRaw(item.id, item.text)}
+                      onCopyImage={() =>
+                        void lanApi
+                          .copyFile(item.id)
+                          .then(() => markCopied(item.id))
+                          .catch((e) => flash("err", `复制图片失败：${e}`))
+                      }
                       onOpen={() => void lanApi.openFile(item.id).catch((e) => flash("err", String(e)))}
                       onReveal={() => void lanApi.revealFile(item.id).catch((e) => flash("err", String(e)))}
                       onRespond={(accept) => void lanApi.respondTransfer(item.id, accept)}
@@ -957,6 +963,7 @@ function TransferBubble({
   item,
   copied,
   onCopy,
+  onCopyImage,
   onOpen,
   onReveal,
   onRespond,
@@ -964,6 +971,7 @@ function TransferBubble({
   item: TransferView;
   copied: boolean;
   onCopy: () => void;
+  onCopyImage: () => void;
   onOpen: () => void;
   onReveal: () => void;
   onRespond: (accept: boolean) => void;
@@ -993,10 +1001,14 @@ function TransferBubble({
           <button
             type="button"
             className="lan-img-wrap"
-            title={item.path ? "点击打开原图" : item.name}
-            onClick={() => item.path && onOpen()}
+            title="点击复制图片"
+            onClick={() => (item.path || item.preview_path) && onCopyImage()}
           >
             <img src={convertFileSrc(item.preview_path, "xcache")} alt={item.name} draggable={false} />
+            <span className={`lan-img-badge ${copied ? "show" : ""}`}>
+              {copied ? <Check size={11} /> : <Copy size={11} />}
+              <span>{copied ? "已复制" : "复制图片"}</span>
+            </span>
           </button>
           <div className="lan-img-bar">
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1020,10 +1032,10 @@ function TransferBubble({
                   </button>
                 </>
               )}
-              {item.direction === "receive" && item.status === "done" && item.path && (
+              {item.status === "done" && item.path && (
                 <>
                   <button type="button" onClick={onOpen} className="lan-mini-btn">
-                    打开
+                    预览
                   </button>
                   <button type="button" title="在文件夹中定位" onClick={onReveal} className="lan-mini-btn icon">
                     <FolderOpen size={13} />

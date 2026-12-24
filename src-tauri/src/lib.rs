@@ -208,6 +208,7 @@ pub fn run() {
             lan::lan_send_clipboard,
             lan::lan_sync_now,
             lan::lan_respond_transfer,
+            lan::lan_copy_transfer_file,
             lan::lan_open_transfer_file,
             lan::lan_reveal_transfer_file,
             lan::lan_clear_transfers,

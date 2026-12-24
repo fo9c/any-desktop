@@ -2159,6 +2159,35 @@ pub fn lan_respond_transfer(lan: State<'_, LanState>, transfer_id: String, accep
 }
 
 #[tauri::command]
+pub async fn lan_copy_transfer_file(app: AppHandle, lan: State<'_, LanState>, transfer_id: String) -> Result<(), String> {
+    let (path, is_image) = {
+        let inner = lan.0.lock().unwrap();
+        let item = inner
+            .transfers
+            .iter()
+            .find(|t| t.id == transfer_id)
+            .ok_or("未找到该传输记录")?;
+        let candidate = item
+            .path
+            .clone()
+            .filter(|p| Path::new(p).exists())
+            .or_else(|| item.preview_path.clone().filter(|p| Path::new(p).exists()))
+            .ok_or("文件已被移动或删除")?;
+        (PathBuf::from(candidate), item.is_image)
+    };
+    let app_c = app.clone();
+    tokio::task::spawn_blocking(move || {
+        if is_image {
+            super::media_compat::copy_image(&app_c, path)
+        } else {
+            super::media_compat::copy_files(&app_c, vec![path])
+        }
+    })
+    .await
+    .map_err(|e| format!("复制失败：{e}"))?
+}
+
+#[tauri::command]
 pub fn lan_open_transfer_file(lan: State<'_, LanState>, transfer_id: String) -> Result<(), String> {
     let path = lan
         .0
