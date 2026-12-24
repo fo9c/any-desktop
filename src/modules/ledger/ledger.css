@@ -1,0 +1,211 @@
+/* 账号台账。左大栏随页面滚动，右栏吸顶，中间虚线连接（用户 2026-12-03 定版式）。 */
+.lg-head { display: flex; align-items: center; gap: 16px; }
+.lg-head .sum { margin-left: auto; font-size: 13px; color: var(--text-2); }
+.lg-head .sum b { color: var(--warn); font-weight: 600; }
+.lg-btn { height: 28px; padding: 0 12px; border-radius: var(--radius-control); display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 500; background: var(--text); color: var(--bg); transition: background 0.2s, transform 0.2s var(--ease); }
+.lg-btn:hover { background: color-mix(in srgb, var(--text) 86%, var(--bg)); }
+.lg-btn:active { transform: scale(0.97); }
+.lg-btn svg { width: 12px; height: 12px; }
+
+.lg-stage { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 30%, 340px); column-gap: clamp(40px, 6%, 72px); }
+/* 两栏各自滚动，系统滚动条隐藏；底部留页面底距，最后一行能滚到舒服的位置 */
+.lg-col { position: relative; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: var(--page-bottom, 48px); }
+.lg-col::-webkit-scrollbar { display: none; }
+.lg-left { min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+.lg-right { display: flex; flex-direction: column; gap: 24px; }
+
+.lg-cap { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 600; letter-spacing: var(--ls-caption); color: var(--text-2); padding: 0 0 8px var(--inset); }
+.lg-list { background: var(--bg-sub); border-radius: var(--radius-group-list); padding: 4px 0; }
+.lg-empty { padding: 16px var(--inset); color: var(--text-2); font-size: 13px; line-height: 18px; }
+
+.lg-row { position: relative; height: 52px; display: flex; align-items: center; padding: 0 var(--inset); cursor: default; transition: opacity var(--dur-mid) var(--ease); }
+.lg-row::before { content: ""; position: absolute; inset: 0 4px; border-radius: var(--radius-press); transition: background-color var(--dur-fast) var(--ease); }
+.lg-row:hover::before, .lg-row.self::before { background: var(--fill-selected); }
+.lg-row + .lg-row::after { content: ""; position: absolute; top: 0; left: 60px; right: 0; height: 0.5px; background: var(--line); }
+.lg-row > * { position: relative; }
+.lg-row .tx { margin-left: 12px; min-width: 0; flex: 1; }
+.lg-row .n { font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-row .s { font-size: 12px; line-height: 16px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-row .meta { display: flex; align-items: center; gap: 10px; margin-left: 12px; flex: none; }
+.lg-row .todo { font-size: 12px; color: var(--warn); font-weight: 600; max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-row .dots { display: flex; gap: 4px; }
+.lg-row .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+/* 辅助绑定：空心圈，用描边画（比 inset 阴影清晰），外径比实心点大 1px 视觉上才一样重 */
+.lg-row .dots i.bk, .lg-chip.bk i { width: 7px; height: 7px; box-sizing: border-box; background: transparent; border: 1.5px solid currentColor; box-shadow: none; }
+.lg-row .cnt { color: var(--text-2); font-size: 12px; min-width: 18px; text-align: right; }
+.lg-ring { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px currentColor; }
+.lg-ring svg { width: 14px; height: 14px; }
+.lg-add { height: 44px; color: var(--accent); }
+.lg-add .lg-ring { box-shadow: none; }
+.lg-add .n { font-weight: 500; }
+
+/* 聚焦：相关的亮，其余淡下去 */
+.lg-focus .lg-row:not(.self):not(.rel) { opacity: 0.32; }
+
+/* 连线 */
+.lg-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.lg-wire { transition: opacity 180ms var(--ease); }
+.lg-wire.out { opacity: 0; }
+.lg-wire path.v { fill: none; stroke-width: 1.25; stroke-dasharray: 3 4; stroke-linecap: round; }
+.lg-wire.weak path.v { stroke-width: 1; stroke-dasharray: 1.5 5; }
+.lg-wire circle { stroke-width: 0; }
+/* 辅助绑定：圆点线（0 长划 + 圆头 = 一串点），端点空心 */
+.lg-wire.bk path.v { stroke-width: 2; stroke-dasharray: 0 5; }
+.lg-wire.bk circle { fill: var(--bg); stroke-width: 1.5; }
+/* 接到别名圆环：主要 = 实心点，辅助 = 空心环（透明，不在选中行的灰底上留一块底色） */
+.lg-wire circle.ring { stroke-width: 1.5; }
+.lg-wire.bk circle.ring { fill: none; }
+.lg-wire path.m { fill: none; stroke: #fff; stroke-width: 6; transition: stroke-dashoffset 420ms var(--ease); }
+
+/* 屏幕外还有几个相关账号 */
+.lg-edge { position: fixed; z-index: 20; height: 24px; padding: 0 10px; border-radius: 12px; display: flex; align-items: center;
+  font-size: 12px; font-weight: 600; color: var(--text); background: var(--bg); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--line);
+  opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease); }
+.lg-edge.on { opacity: 1; pointer-events: auto; cursor: pointer; }
+
+/* 详情卡片 */
+.lg-pop { position: fixed; z-index: 30; width: 360px; border-radius: var(--radius-card); background: color-mix(in srgb, var(--bg) 94%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.14), 0 0 0 0.5px var(--line); user-select: text; }
+.lg-pop .ph { display: flex; align-items: center; gap: 12px; padding: 20px 20px 12px; }
+.lg-pop .ph .lg-ring { width: 40px; height: 40px; } .lg-pop .ph .lg-ring svg { width: 18px; height: 18px; }
+.lg-pop .ph .t { flex: 1; min-width: 0; }
+.lg-in { display: block; width: 100%; height: 26px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text);
+  font: inherit; font-size: 13px; outline: none; transition: background-color var(--dur-fast) var(--ease); width: calc(100% + 6px); }
+.lg-in:hover { background: var(--fill-search); }
+.lg-in:focus { background: var(--fill-selected); }
+.lg-in::placeholder { color: var(--text-3); }
+.lg-in.big { height: 28px; font-size: 17px; font-weight: 600; }
+.lg-in.url { height: 20px; font-size: 12px; color: var(--accent); }
+textarea.lg-in { height: auto; min-height: 26px; padding: 4px 6px; line-height: 18px; resize: none; overflow: hidden; }
+.lg-kv { padding: 0 20px 4px; }
+.lg-kv .r { display: flex; align-items: flex-start; min-height: 40px; padding: 7px 0; border-top: 0.5px solid var(--line); gap: 8px; }
+.lg-kv .k { width: 56px; flex: none; color: var(--text-2); font-size: 13px; line-height: 26px; }
+.lg-kv .v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 26px; }
+.lg-kv .v .lg-in { flex: 1; width: auto; min-width: 0; }
+.lg-kv .hint { color: var(--text-3); font-size: 12px; line-height: 26px; }
+.lg-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--text-2);
+  background: transparent; box-shadow: inset 0 0 0 0.5px var(--line); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.lg-chip:hover { background: var(--fill-search); }
+.lg-chip.on { color: var(--text); background: var(--fill-selected); box-shadow: none; }
+.lg-chip i { width: 6px; height: 6px; border-radius: 50%; color: var(--text-3); background: currentColor; }
+.lg-chip .tag { font-size: 11px; color: var(--text-2); }
+.lg-chip input { width: 72px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
+.lg-lk { color: var(--accent); font-size: 12px; display: inline-grid; flex: none; }
+.lg-lk > span { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease); }
+.lg-lk .b { opacity: 0; } .lg-lk.done .a { opacity: 0; } .lg-lk.done .b { opacity: 1; }
+.lg-seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--fill-search); margin-top: 4px; }
+.lg-seg button { height: 20px; padding: 0 8px; border-radius: 5px; font-size: 12px; color: var(--text-2); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.lg-seg button.on { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.lg-pf { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 20px 14px; border-top: 0.5px solid var(--line); }
+.lg-pf .hint { margin-right: auto; font-size: 12px; color: var(--text-3); }
+.lg-logo { display: block; flex: none; transition: opacity var(--dur-mid) var(--ease); }
+/* 密码旁的图标按钮：两枚图标叠放交叉淡化（只淡 SVG，不淡文字，避开 WebKit 换字残影） */
+.lg-ib { position: relative; width: 24px; height: 24px; flex: none; border-radius: 6px; color: var(--text-2); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.lg-ib:hover { background: var(--fill-search); color: var(--text); }
+.lg-ib.ok { color: var(--ok); }
+.lg-ib svg { position: absolute; left: 5px; top: 5px; width: 14px; height: 14px; stroke-width: 1.8; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.lg-ib .b { opacity: 0; transform: scale(0.8); }
+.lg-ib.done .a { opacity: 0; transform: scale(0.8); }
+.lg-ib.done .b { opacity: 1; transform: none; }
+/* 别名：挂在主地址下的子行，左边一条细竖线 + 小圆点代替图标，文字和主地址对齐 */
+.lg-sub { height: 44px; }
+.lg-row.lg-sub::after { left: 60px; }
+.lg-branch { position: relative; width: 28px; height: 44px; flex: none; }
+/* 竖线从上一行图标底部一直接到圆环顶边，不留缝 */
+.lg-branch::before { content: ""; position: absolute; left: 13.5px; top: -8px; bottom: calc(50% + 3px); width: 1px; background: currentColor; opacity: 0.5; }
+.lg-branch::after { content: ""; position: absolute; left: 11px; top: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+.lg-of { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--text-2); }
+.lg-chip input.wide { width: 150px; }
+.lg-hidden { height: 26px; flex: 1; text-align: left; font-size: 13px; color: var(--text-2); padding: 0 6px; margin-left: -6px; border-radius: 6px; transition: background-color var(--dur-fast) var(--ease); }
+.lg-hidden:hover { background: var(--fill-search); }
+.lg-file { padding: 0 2px 0 8px; gap: 2px; max-width: 100%; }
+.lg-file .nm { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.lg-file .nm svg { width: 11px; height: 11px; flex: none; color: var(--text-2); }
+.lg-file .rm { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; color: var(--text-3); transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.lg-file .rm:hover { color: var(--fail); background: var(--fill-search); }
+.lg-file .rm svg { width: 11px; height: 11px; }
+/* 恢复码 / 备注的附件：另起一整行；拖文件进来时高亮将要落下的那一栏 */
+.lg-files { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.lg-ib:disabled { opacity: 0.4; pointer-events: none; }
+.lg-kv .r { position: relative; }
+/* 拖文件进卡片：两栏虚线框表示能放，指到的那栏实线+浅底；框只占这一行自己的范围（上下各收 3px，不压分隔线） */
+.lg-kv .r::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: -8px; right: -8px; border-radius: 8px; pointer-events: none;
+  border: 1px dashed transparent; background: transparent; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.lg-kv .r.lg-drop::before { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.lg-kv .r.lg-drop.on::before { border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.lg-row .dots { align-items: center; }
+/* 拖动排序：原位留半透明占位，浮起的副本跟手，插入线标出落点 */
+.lg-row.lg-dragging { opacity: 0; }
+.lg-ghost { position: fixed; z-index: 40; margin: 0; pointer-events: none; background: var(--bg-sub); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), 0 0 0 0.5px var(--line); transition: box-shadow 220ms var(--ease); }
+.lg-ghost .lg-row::before, .lg-ghost .lg-row::after { display: none; }
+.lg-ghost.land { transition: transform 220ms var(--ease), box-shadow 220ms var(--ease), border-radius 220ms var(--ease); box-shadow: 0 0 0 0 transparent; border-radius: 0; }
+.lg-ins { position: absolute; left: 0; top: 0; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; opacity: 0; transition: opacity 120ms var(--ease); }
+.lg-ins.on { opacity: 1; transition: opacity 120ms var(--ease), transform 120ms var(--ease); }
+body.lg-grabbing, body.lg-grabbing * { cursor: grabbing !important; user-select: none !important; }
+.lg-drop-zone { box-shadow: inset 0 0 0 1px var(--line); background: transparent; }
+.lg-drop-zone .lg-empty { text-align: center; }
+/* 手机号 3-4-4：段间留白不是空格字符，复制出来是连续数字 */
+.lg-ph > span + span { margin-left: 0.3em; }
+/* 长地址的绑定 chip：整体不超过一行宽，地址省略号截断；圆点、「别名」「辅助」不压缩不换行 */
+.lg-kv .v .lg-chip { max-width: 100%; min-width: 0; white-space: nowrap; }
+.lg-chip > i, .lg-chip > .tag { flex: none; }
+.lg-chip > .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 分组标题后的数量：不用「·」，靠间距和浅一级颜色分开 */
+.lg-cap .n { margin-left: 6px; color: var(--text-3); font-weight: 500; }
+/* 提醒颜色：一排小圆点，选中的外面多一圈 */
+.lg-swatch { display: inline-flex; gap: 2px; flex: none; }
+.lg-swatch button { position: relative; width: 18px; height: 18px; border-radius: 50%; }
+.lg-swatch button::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: currentColor; }
+.lg-swatch button::after { content: ""; position: absolute; inset: 1.5px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; opacity: 0; transform: scale(0.7);
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.lg-swatch button.on::after { opacity: 1; transform: none; }
+/* 卡片太高时：头部和底栏固定，中间内容自己滚，不显示滚动条 */
+.lg-pop { display: flex; flex-direction: column; max-height: calc(100vh - 24px); }
+.lg-pop > .ph, .lg-pop > .lg-pf { flex: none; }
+.lg-pop > .lg-kv { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.lg-pop > .lg-kv::-webkit-scrollbar { display: none; }
+/* 绑定的「+N / 收起」：比普通 chip 更轻 */
+/* 恢复码文件：占满这一行，和输入框同高 */
+.lg-rfile { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; gap: 2px; margin-left: -6px; padding: 0 2px 0 6px; border-radius: 6px; background: var(--fill-selected); }
+.lg-rfile .nm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); text-align: left; }
+.lg-rfile .nm span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-rfile .nm svg { width: 13px; height: 13px; flex: none; color: var(--text-2); }
+.lg-rfile .rm { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 5px; color: var(--text-3); transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.lg-rfile .rm:hover { color: var(--fail); background: var(--fill-search); }
+.lg-rfile .rm svg { width: 12px; height: 12px; }
+.lg-err { flex-basis: 100%; color: var(--fail) !important; }
+/* 邮箱 / 手机号绑定：右侧展开标，展开区高度动画 */
+.lg-kv .v.lg-bind { gap: 0; align-items: flex-start; }
+.lg-bind .top { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 26px; padding-top: 2px; }
+.lg-bind .top .hint { line-height: 22px; }
+.lg-bind .more { flex-basis: 100%; overflow: hidden; }
+.lg-bind .more .in { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 30px 0 0; }
+.lg-chev { margin-top: 1px; }
+.lg-chev svg { transition: transform var(--dur-base, 240ms) var(--ease); }
+.lg-chev.on svg { transform: rotate(180deg); }
+.lg-pick { height: 22px; font-size: 12px; color: var(--text-2); transition: color var(--dur-fast) var(--ease); }
+.lg-pick:hover { color: var(--text); }
+/* 手机号用等宽数字：每位宽度一样，不同号码的分组和总长对齐 */
+.lg-ph, .lg-num { font-variant-numeric: tabular-nums; }
+/* 社交账号的平台：常用平台点选，后面一格填其他 */
+.lg-kv .v .lg-in.lg-plat { flex: 1 1 72px; min-width: 72px; margin-left: 2px; }
+/* 社交账号：圆环里的品牌标志 / 平台首字 */
+.lg-ring > svg { display: block; }
+.lg-ring .ch { font-size: 12px; font-weight: 600; line-height: 1; }
+.lg-pop .ph .lg-ring .ch { font-size: 16px; }
+.lg-chip.lg-plat-chip svg { width: 12px; height: 12px; flex: none; }
+/* 分组标题：点名字改名，按住整组拖动排序 */
+.lg-gcap .nm { transition: color var(--dur-fast) var(--ease); }
+.lg-gcap:hover .nm { color: var(--text); }
+.lg-gname { display: inline-grid; margin: 0 -4px; vertical-align: top; }
+.lg-gname > * { grid-area: 1 / 1; font: inherit; letter-spacing: inherit; padding: 0 4px; }
+.lg-gname > span { visibility: hidden; white-space: pre; }
+.lg-gname input { min-width: 0; width: 100%; border: 0; outline: 0; border-radius: 4px; background: var(--fill-search); color: var(--text); }
+.lg-grp { transition: opacity var(--dur-mid) var(--ease); }
+.lg-grp.lg-dragging { opacity: 0; }
+.lg-ghost.grp { background: transparent; box-shadow: none; border-radius: 0; overflow: visible; }
+.lg-ghost.grp .lg-list { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), 0 0 0 0.5px var(--line); transition: box-shadow 220ms var(--ease); }
+.lg-ghost.grp.land .lg-list { box-shadow: 0 0 0 0 transparent; }

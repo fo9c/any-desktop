@@ -1,0 +1,42 @@
+// 内置模块注册：每个内置模块一个文件夹（src/modules/<id>/manifest.ts，custom 模块另有 View.tsx）。
+import type { ComponentType } from "react";
+import type { ModuleDef } from "./types";
+
+import subscriptions from "../modules/subscriptions/manifest";
+import SubscriptionsView from "../modules/subscriptions/View";
+import license from "../modules/license/manifest";
+import LicenseView from "../modules/license/View";
+import collector from "../modules/collector/manifest";
+import CollectorView from "../modules/collector/View";
+import netwatch from "../modules/netwatch/manifest";
+import NetwatchView from "../modules/netwatch/View";
+import ledger from "../modules/ledger/manifest";
+import LedgerView from "../modules/ledger/View";
+import fx from "../modules/fx/manifest";
+import FxView from "../modules/fx/View";
+import image from "../modules/image/manifest";
+import ImageView from "../modules/image/View";
+import quickAsk from "../modules/quick-ask/manifest";
+import QuickAskView from "../modules/quick-ask/View";
+
+export const builtinModules: ModuleDef[] = [subscriptions, ledger, collector, image, fx, license, quickAsk, netwatch];
+
+/** 首页：侧边栏第一项、启动时打开的页面（智能体） */
+export const HOME_ID = "quick-ask";
+
+/** custom 模块的界面。 */
+export const customViews: Record<string, ComponentType<{ module: ModuleDef }>> = {
+  subscriptions: SubscriptionsView,
+  ledger: LedgerView,
+  license: LicenseView,
+  collector: CollectorView,
+  "quick-ask": QuickAskView,
+  netwatch: NetwatchView,
+  image: ImageView,
+  fx: FxView,
+};
+
+/** 内置模块是静态常量，不经过 Rust，避免与启动同步产生竞态。 */
+export function useModules(): ModuleDef[] {
+  return builtinModules;
+}

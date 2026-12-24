@@ -1,0 +1,91 @@
+/** @type {import('tailwindcss').Config} */
+// 所有值都引用 src/styles/tokens.css 中的 CSS 变量，不在此处写死颜色。
+export default {
+  content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  theme: {
+    colors: {
+      transparent: "transparent",
+      current: "currentColor",
+      white: "#ffffff",
+      bg: "var(--bg)",
+      "bg-sub": "var(--bg-sub)",
+      text: "var(--text)",
+      "text-2": "var(--text-2)",
+      "text-3": "var(--text-3)",
+      line: "var(--line)",
+      accent: "var(--accent)",
+      ok: "var(--ok)",
+      warn: "var(--warn)",
+      fail: "var(--fail)",
+      gold: "var(--gold)",
+      "gold-fill": "var(--gold-fill)",
+      "gold-fill-hover": "var(--gold-fill-hover)",
+      "fill-selected": "var(--fill-selected)",
+      "fill-search": "var(--fill-search)",
+    },
+    fontFamily: {
+      sans: "var(--font-sans)",
+      mono: "var(--font-mono)",
+    },
+    fontSize: {
+      "large-title": ["var(--fs-large-title)", { lineHeight: "var(--lh-large-title)", fontWeight: "var(--fw-large-title)", letterSpacing: "var(--ls-large-title)" }],
+      title: ["var(--fs-title)", { lineHeight: "var(--lh-title)", fontWeight: "var(--fw-title)" }],
+      headline: ["var(--fs-headline)", { lineHeight: "var(--lh-headline)", fontWeight: "var(--fw-headline)" }],
+      body: ["var(--fs-body)", { lineHeight: "var(--lh-body)", fontWeight: "var(--fw-body)" }],
+      caption: ["var(--fs-caption)", { lineHeight: "var(--lh-caption)", fontWeight: "var(--fw-caption)", letterSpacing: "var(--ls-caption)" }],
+      mono: ["var(--fs-mono)", { lineHeight: "var(--lh-mono)", fontWeight: "var(--fw-mono)" }],
+    },
+    spacing: {
+      0: "0",
+      px: "1px",
+      1: "var(--space-1)",
+      2: "var(--space-2)",
+      3: "var(--space-3)",
+      4: "var(--space-4)",
+      6: "var(--space-6)",
+      8: "var(--space-8)",
+      12: "var(--space-12)",
+    },
+    borderRadius: {
+      none: "0",
+      control: "var(--radius-control)",
+      card: "var(--radius-card)",
+      sidebar: "var(--radius-sidebar)",
+      hero: "var(--radius-hero)",
+      "group-list": "var(--radius-group-list)",
+      press: "var(--radius-press)",
+      full: "9999px",
+    },
+    maxWidth: {
+      page: "var(--page-max)",
+    },
+    transitionDuration: {
+      fast: "var(--dur-fast)",
+      mid: "var(--dur-mid)",
+    },
+    transitionTimingFunction: {
+      standard: "var(--ease)",
+    },
+    extend: {
+      borderWidth: { hair: "0.5px" },
+      padding: {
+        gutter: "var(--page-gutter)",
+        inset: "var(--inset)",
+        "page-header": "var(--page-header)",
+        "page-bottom": "var(--page-bottom)",
+      },
+      margin: {
+        inset: "var(--inset)",
+        "section-title": "var(--section-title-gap)",
+      },
+      height: { header: "var(--page-header)" },
+      gap: {
+        "page-title": "var(--page-title-gap)",
+        "section-title": "var(--section-title-gap)",
+        section: "var(--section-gap)",
+        grid: "var(--grid-gap)",
+      },
+    },
+  },
+  plugins: [],
+};

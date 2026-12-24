@@ -1,0 +1,58 @@
+[package]
+name = "gongjutai"
+version = "0.31.2"
+description = "Any"
+edition = "2021"
+
+[lib]
+name = "gongjutai_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-png"] }
+tauri-plugin-positioner = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+window-vibrancy = "0.6"
+tokio = { version = "1", features = ["process", "io-util", "macros", "time", "net", "sync", "rt"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-dialog = "2"
+rusqlite = { version = "0.37", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "macos-system-configuration"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem"] }
+base64 = "0.23.1"
+tauri-plugin-clipboard-manager = "2"
+sha2 = "0.11.1"
+md5 = "0.7"
+serde_yaml = "0.9"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "1"
+libc = "0.2"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+webp-animation = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSArray", "NSData", "NSDictionary", "NSValue", "NSError", "NSObject", "NSGeometry", "NSIndexSet"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFDictionary", "CFNumber", "CFURL", "CFArray", "CFData"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGBitmapContext", "CGColorSpace", "CGContext"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVAsset", "AVAssetImageGenerator", "AVAssetTrack", "AVMediaFormat", "AVComposition", "AVCompositionTrack", "AVAssetExportSession", "block2", "objc2-core-media", "objc2-core-graphics"] }
+block2 = "0.6"
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime", "CMTimeRange"] }
+objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument"] }
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageDestination", "CGImageSource", "CGImageProperties", "objc2-core-graphics"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "VNRequest", "VNRequestHandler", "VNGenerateForegroundInstanceMaskRequest", "VNRecognizeTextRequest", "objc2-core-foundation", "VNObservation", "VNTypes", "objc2-core-video", "objc2-core-graphics"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVReturn"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+# unwind：后台任务出错只结束那一个任务（tokio 会接住），不让整个 App 闪退
+panic = "unwind"
+strip = true

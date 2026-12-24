@@ -1,0 +1,135 @@
+/* 设计令牌：所有组件只引用这里的变量。 */
+:root {
+  /* 颜色（浅色） */
+  --bg: #ffffff;
+  --bg-sub: #f5f5f7;
+  /* 透明棋盘格（抠图、图片预览） */
+  --checker-a: #ffffff;
+  --checker-b: #e9e9ec;
+  --glass-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.3) 100%);
+  --glass-specular: rgba(255, 255, 255, 0.35);
+  --glass-rim-top: rgba(255, 255, 255, 0.95);
+  --glass-rim-mid: rgba(255, 255, 255, 0.35);
+  --glass-rim-bottom: rgba(255, 255, 255, 0.6);
+  --glass-edge: rgba(0, 0, 0, 0.06);
+  --glass-shadow: rgba(0, 0, 0, 0.1);
+  --glass-shadow-near: rgba(0, 0, 0, 0.06);
+  --text: #1d1d1f;
+  --text-2: #6e6e73;
+  --text-3: #aeaeb2;
+  --line: rgba(0, 0, 0, 0.08);
+  --accent: #0a84ff;
+  --ok: #30d158;
+  --warn: #ff9f0a;
+  --fail: #ff453a;
+  /* 高画质（4K 以上）标签：淡金底 + 金字 */
+  --gold: #8a6212;
+  --gold-fill: rgba(196, 146, 40, 0.14);
+  --gold-fill-hover: rgba(196, 146, 40, 0.24);
+
+  /* 交互填充（规格给出浅色值；深色值为同透明度的白色反相） */
+  --fill-selected: rgba(0, 0, 0, 0.06);
+  --fill-search: rgba(0, 0, 0, 0.05);
+
+  /* 自定义滚动条 */
+  --scrollbar-thumb: rgba(0, 0, 0, 0.35);
+  --scrollbar-thumb-active: rgba(0, 0, 0, 0.5);
+  --scrollbar-track: rgba(0, 0, 0, 0.06);
+
+  /* 顶栏渐进模糊的颜色层（与 --bg 一致） */
+  --bg-rgb: 255 255 255;
+
+  /* 字体 */
+  --font-sans: -apple-system, "SF Pro Text", "PingFang SC", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+
+  /* 字号 / 行高 / 字重 */
+  --fs-large-title: 28px; --lh-large-title: 34px; --fw-large-title: 700; --ls-large-title: -0.01em;
+  --fs-title: 20px;       --lh-title: 26px;       --fw-title: 600;
+  --fs-headline: 15px;    --lh-headline: 20px;    --fw-headline: 600;
+  --fs-body: 13px;        --lh-body: 18px;        --fw-body: 400;
+  --fs-caption: 11px;     --lh-caption: 14px;     --fw-caption: 600; --ls-caption: 0.02em;
+  --fs-mono: 12px;        --lh-mono: 18px;        --fw-mono: 400;
+
+  /* 间距 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* 页面参考线（所有页面都必须遵守；间距均为 4 的倍数） */
+  --page-header: 52px;          /* 顶栏高度 */
+  --page-gutter: 36px;          /* 内容区左右边距 */
+  --page-max: 1280px;           /* 内容最大宽度，左对齐；窗口小于它时内容跟着窗口伸缩（DESIGN.md §4） */
+  --page-title-gap: 24px;       /* 页面大标题到第一块内容 */
+  --section-gap: 40px;          /* 区块之间 */
+  --section-title-gap: 12px;    /* 区块标题到区块内容 */
+  --grid-gap: 16px;             /* 卡片之间 */
+  --page-bottom: 48px;          /* 页面底部留白 */
+  --inset: 20px;                /* 所有容器统一内边距（L0 到 L1） */
+  --list-text: 46px;            /* 带图标行的文字起点（20 + 图标 16 + 间距 10），分隔线从这里开始 */
+
+  /* 圆角 */
+  --radius-control: 8px;
+  --radius-card: 14px;
+  --radius-sidebar: 16px;
+  --radius-hero: 18px;
+  --radius-group-list: 14px;
+  --radius-press: 10px;         /* 容器内按压底色：14 − 4 */
+
+  /* 分类色（网络模块的环境色带等，按序号固定） */
+  --series-1: #0a84ff;
+  --series-2: #bf5af2;
+  --series-3: #30b0c7;
+  --series-4: #ff9f0a;
+  --series-5: #ff375f;
+  --series-6: #34c759;
+
+  /* 动效 */
+  --dur-fast: 150ms;
+  --dur-mid: 250ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e;
+    --bg-sub: #2c2c2e;
+    --checker-a: #2c2c2e;
+    --checker-b: #242426;
+    --glass-tint: linear-gradient(180deg, rgba(58, 58, 62, 0.5) 0%, rgba(44, 44, 48, 0.36) 100%);
+    --glass-specular: rgba(255, 255, 255, 0.06);
+    --glass-rim-top: rgba(255, 255, 255, 0.28);
+    --glass-rim-mid: rgba(255, 255, 255, 0.08);
+    --glass-rim-bottom: rgba(255, 255, 255, 0.14);
+    --glass-edge: rgba(0, 0, 0, 0.5);
+    --glass-shadow: rgba(0, 0, 0, 0.45);
+    --glass-shadow-near: rgba(0, 0, 0, 0.3);
+    --text: #f5f5f7;
+    --text-2: #a1a1a6;
+    --text-3: #636366;
+    --line: rgba(255, 255, 255, 0.08);
+    --gold: #e6c27a;
+    --gold-fill: rgba(230, 194, 122, 0.13);
+    --gold-fill-hover: rgba(230, 194, 122, 0.22);
+
+    --fill-selected: rgba(255, 255, 255, 0.06);
+    --fill-search: rgba(255, 255, 255, 0.05);
+
+    --scrollbar-thumb: rgba(255, 255, 255, 0.35);
+    --scrollbar-thumb-active: rgba(255, 255, 255, 0.5);
+    --scrollbar-track: rgba(255, 255, 255, 0.08);
+
+    --bg-rgb: 28 28 30;
+
+    --series-1: #409cff;
+    --series-2: #da8fff;
+    --series-3: #5ac8d8;
+    --series-4: #ffb340;
+    --series-5: #ff6482;
+    --series-6: #4cd964;
+  }
+}

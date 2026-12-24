@@ -1,0 +1,167 @@
+@import "./tokens.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* 透明，露出窗口原生毛玻璃；内容区自带 bg-bg */
+  background: transparent;
+}
+
+#root {
+  margin: 0;
+  /* 窗口透明，露出 macOS vibrancy */
+  background: transparent;
+}
+
+/* 内容区滚动容器：原生滚动与回弹；系统滚动条隐藏，由 OverlayScrollbar 接管视觉 */
+.content-scroll {
+  overscroll-behavior-y: contain;
+  overscroll-behavior-x: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.content-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+input::placeholder {
+  color: var(--text-3);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 全息徽记：角度属性注册后才能被 CSS 动画插值 */
+@property --holo-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+@property --holo-reveal {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes holo-flow {
+  to {
+    --holo-angle: 360deg;
+  }
+}
+@keyframes holo-draw {
+  from {
+    --holo-reveal: 0deg;
+  }
+  to {
+    --holo-reveal: 400deg;
+  }
+}
+
+/* 授权签发主按钮：默认中性灰，状态用低饱和浅色底 + 状态色文字（用户 2026-11-15 定） */
+.license-btn {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), opacity 150ms var(--ease);
+}
+.license-btn:hover { background: rgba(0, 0, 0, 0.09); }
+.license-btn:active { opacity: 0.8; }
+.license-btn.is-ok { background: rgba(52, 199, 89, 0.14); color: #248a3d; }
+.license-btn.is-err { background: rgba(255, 59, 48, 0.11); color: #d70015; }
+@media (prefers-color-scheme: dark) {
+  .license-btn { background: rgba(255, 255, 255, 0.09); }
+  .license-btn:hover { background: rgba(255, 255, 255, 0.13); }
+  .license-btn.is-ok { background: rgba(48, 209, 88, 0.18); color: #30d158; }
+  .license-btn.is-err { background: rgba(255, 69, 58, 0.18); color: #ff6961; }
+}
+
+/* X 采集：骨架闪光、GIF 转换扫光 */
+@keyframes xc-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.xc-shimmer {
+  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: xc-shimmer 1.2s var(--ease) infinite;
+}
+@keyframes xc-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.xc-sweep {
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.45) 50%, transparent 80%);
+  animation: xc-sweep 1s var(--ease) infinite;
+}
+@media (prefers-color-scheme: dark) {
+  .xc-shimmer { background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.08) 50%, transparent 70%); }
+  .xc-sweep { background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.18) 50%, transparent 80%); }
+}
+@media (prefers-reduced-motion: reduce) { .xc-shimmer, .xc-sweep { animation: none; } }
+.xc-ambient {
+  filter: blur(56px) saturate(1.2);
+  transform: translateZ(0);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent), linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent), linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+  mask-composite: intersect;
+}
+
+/* X 采集右侧按钮：去掉透明度过渡（WebKit 换字时会留下旧文字的重影） */
+.xc-rail { transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.xc-rail:active { opacity: 1; background: rgba(0, 0, 0, 0.12); }
+.xc-rail:disabled:not([aria-busy="true"]) { color: var(--text-3); }
+@media (prefers-color-scheme: dark) { .xc-rail:active { background: rgba(255, 255, 255, 0.17); } }
+.xc-noscroll { scrollbar-width: none; }
+.xc-noscroll::-webkit-scrollbar { display: none; }
+
+/* 抖音卡片右侧互动栏底部的音乐唱片：慢速匀速自转（12 秒一圈），页面不在前台时暂停 */
+.dy-disc {
+  animation: dy-spin 12s linear infinite;
+  background: radial-gradient(circle, #3a3a3c 0 28%, #161618 30% 100%);
+  box-shadow: 0 0 0 0.5px var(--line);
+}
+
+@keyframes dy-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* 快速问答：流式输出末尾的光标 */
+@keyframes ask-blink {
+  0%, 45% { opacity: 1; }
+  55%, 100% { opacity: 0; }
+}
+.ask-caret {
+  animation: ask-blink 1s steps(1, end) infinite;
+}
+/* 等待首字：柔和的透明度呼吸（加载指示，不是禁用） */
+@keyframes ask-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.ask-breathe {
+  animation: ask-breathe 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-caret, .ask-breathe { animation: none; }
+}
+
+/* 头像按普通亮度显示：个别头像是 HDR 图，在 XDR 屏上会比界面白色还亮（用户 2026-11-17 定，只限头像，作品画面保留 HDR） */
+.sdr {
+  dynamic-range-limit: standard;
+}
