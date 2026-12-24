@@ -18,8 +18,10 @@ import image from "../modules/image/manifest";
 import ImageView from "../modules/image/View";
 import quickAsk from "../modules/quick-ask/manifest";
 import QuickAskView from "../modules/quick-ask/View";
+import lan from "../modules/lan/manifest";
+import LanView from "../modules/lan/View";
 
-export const builtinModules: ModuleDef[] = [subscriptions, ledger, collector, image, fx, license, quickAsk, netwatch];
+export const builtinModules: ModuleDef[] = [subscriptions, ledger, collector, image, fx, lan, license, quickAsk, netwatch];
 
 /** 首页：侧边栏第一项、启动时打开的页面（智能体） */
 export const HOME_ID = "quick-ask";
@@ -34,6 +36,7 @@ export const customViews: Record<string, ComponentType<{ module: ModuleDef }>> =
   netwatch: NetwatchView,
   image: ImageView,
   fx: FxView,
+  lan: LanView,
 };
 
 /** 内置模块是静态常量，不经过 Rust，避免与启动同步产生竞态。 */

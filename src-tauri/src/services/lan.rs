@@ -1,0 +1,1658 @@
+//! 局域网互联（第 1 期）：同 Wi-Fi 自动发现 + 设备配对信任 + LocalSend 式文字/文件互传。
+//!
+//! 跨平台纯 Rust 实现（无 macOS 专属 API），零外部服务依赖：
+//! - 发现：UDP 组播（239.255.42.99:45821）+ 广播兜底 + 手动 IP 探测（兼容 AP 隔离 / Tailscale）。
+//! - 身份：每台设备首次启动生成 Ed25519 密钥对（secrets/lan_identity.json，不进备份）。
+//! - 配对：基于双方公钥与随机挑战计算 6 位配对码，用户确认后存入 secrets/lan_peers.json。
+//! - 传输：异步 TCP（首行 JSON 信令 + 64KB 分块流式文件传输 + SHA-256 校验）。
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::fs::File;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::oneshot;
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+
+use super::accounts::restrict;
+use super::storage::{self, now_ms, Paths};
+
+const DISCOVERY_PORT: u16 = 45821;
+const DISCOVERY_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 42, 99);
+const PREFERRED_TCP_PORT: u16 = 45822;
+const BEACON_INTERVAL: Duration = Duration::from_secs(3);
+const PEER_STALE_MS: i64 = 15_000;
+const PAIR_TIMEOUT: Duration = Duration::from_secs(60);
+const OFFER_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_HEADER_BYTES: usize = 64 * 1024;
+const CHUNK_SIZE: usize = 64 * 1024;
+const MAX_TRANSFERS: usize = 100;
+
+fn current_os() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    }
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
+    if s.len() % 2 != 0 {
+        return Err("无效的十六进制字符串".into());
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| "无效的十六进制字节".to_string()))
+        .collect()
+}
+
+fn random_hex(len: usize) -> String {
+    let mut buf = vec![0u8; len];
+    let _ = getrandom::fill(&mut buf);
+    hex_encode(&buf)
+}
+
+fn pubkey_fingerprint(pubkey_hex: &str) -> String {
+    let hash = Sha256::digest(pubkey_hex.as_bytes());
+    hex_encode(&hash[..6]).to_uppercase()
+}
+
+fn pairing_code(pk_a: &str, pk_b: &str, challenge: &str) -> String {
+    let (first, second) = if pk_a <= pk_b { (pk_a, pk_b) } else { (pk_b, pk_a) };
+    let mut hasher = Sha256::new();
+    hasher.update(first.as_bytes());
+    hasher.update(b":");
+    hasher.update(second.as_bytes());
+    hasher.update(b":");
+    hasher.update(challenge.as_bytes());
+    let digest = hasher.finalize();
+    let n = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
+    format!("{n:06}")
+}
+
+fn default_device_name() -> String {
+    for var in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(v) = std::env::var(var) {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    if let Ok(out) = std::process::Command::new("hostname").output() {
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !name.is_empty() {
+            return name.trim_end_matches(".local").to_string();
+        }
+    }
+    format!("Any-{}", current_os())
+}
+
+fn sanitize_filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("file").trim();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_matches([' ', '.']).to_string();
+    if cleaned.is_empty() {
+        "received_file".into()
+    } else if cleaned.chars().count() > 180 {
+        cleaned.chars().take(180).collect()
+    } else {
+        cleaned
+    }
+}
+
+fn unique_dest(dir: &Path, filename: &str) -> PathBuf {
+    let clean = sanitize_filename(filename);
+    let candidate = dir.join(&clean);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let p = Path::new(&clean);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or(&clean);
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+    for i in 1..10_000 {
+        let next = if ext.is_empty() {
+            format!("{stem} ({i})")
+        } else {
+            format!("{stem} ({i}).{ext}")
+        };
+        let path = dir.join(next);
+        if !path.exists() {
+            return path;
+        }
+    }
+    dir.join(format!("{}_{}", now_ms(), clean))
+}
+
+fn default_downloads_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    app.path().download_dir().unwrap_or_else(|_| {
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default();
+        PathBuf::from(home).join("Downloads")
+    })
+}
+
+fn sign_message(key: &SigningKey, msg: &str) -> String {
+    hex_encode(&key.sign(msg.as_bytes()).to_bytes())
+}
+
+fn verify_signature(pubkey_hex: &str, msg: &str, sig_hex: &str) -> bool {
+    let Ok(pk_bytes) = hex_decode(pubkey_hex) else { return false };
+    let Ok(pk_arr): Result<[u8; 32], _> = pk_bytes.try_into() else { return false };
+    let Ok(vk) = VerifyingKey::from_bytes(&pk_arr) else { return false };
+    let Ok(sig_bytes) = hex_decode(sig_hex) else { return false };
+    let Ok(sig_arr): Result<[u8; 64], _> = sig_bytes.try_into() else { return false };
+    vk.verify(msg.as_bytes(), &Signature::from_bytes(&sig_arr)).is_ok()
+}
+
+// ---------- 持久化结构 ----------
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Identity {
+    device_id: String,
+    signing_key_hex: String,
+    pubkey_hex: String,
+}
+
+impl Identity {
+    fn signing_key(&self) -> Result<SigningKey, String> {
+        let bytes = hex_decode(&self.signing_key_hex)?;
+        let arr: [u8; 32] = bytes.try_into().map_err(|_| "设备密钥长度无效".to_string())?;
+        Ok(SigningKey::from_bytes(&arr))
+    }
+
+    fn fingerprint(&self) -> String {
+        pubkey_fingerprint(&self.pubkey_hex)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LanConfig {
+    pub enabled: bool,
+    pub device_name: String,
+    pub auto_accept_trusted: bool,
+    pub save_dir: Option<String>,
+}
+
+impl Default for LanConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            device_name: default_device_name(),
+            auto_accept_trusted: true,
+            save_dir: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct TrustedPeer {
+    device_id: String,
+    name: String,
+    os: String,
+    pubkey_hex: String,
+    fingerprint: String,
+    last_ip: String,
+    last_port: u16,
+    last_seen_ts: i64,
+    paired_ts: i64,
+}
+
+// ---------- 对外 DTO ----------
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SelfInfo {
+    pub device_id: String,
+    pub name: String,
+    pub os: String,
+    pub fingerprint: String,
+    pub port: u16,
+    pub discovery_ok: bool,
+    pub save_dir: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PeerView {
+    pub device_id: String,
+    pub name: String,
+    pub os: String,
+    pub ip: String,
+    pub port: u16,
+    pub fingerprint: String,
+    pub trusted: bool,
+    pub online: bool,
+    pub last_seen_ts: i64,
+    pub paired_ts: Option<i64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PairRequestView {
+    pub request_id: String,
+    pub device_id: String,
+    pub name: String,
+    pub os: String,
+    pub ip: String,
+    pub fingerprint: String,
+    pub code: String,
+    pub created_ts: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TransferView {
+    pub id: String,
+    pub direction: String, // "send" | "receive"
+    pub kind: String,      // "file" | "text"
+    pub peer_id: String,
+    pub peer_name: String,
+    pub name: String,      // 文件名，或文本标题
+    pub text: Option<String>,
+    pub path: Option<String>,
+    pub size: u64,
+    pub transferred: u64,
+    pub status: String,    // "pending" | "transferring" | "done" | "rejected" | "failed"
+    pub error: Option<String>,
+    pub ts: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LanStateView {
+    pub self_info: SelfInfo,
+    pub config: LanConfig,
+    pub peers: Vec<PeerView>,
+    pub pending_pairs: Vec<PairRequestView>,
+    pub transfers: Vec<TransferView>,
+}
+
+// ---------- 协议消息 ----------
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Beacon {
+    v: u8,
+    app: String,
+    device_id: String,
+    name: String,
+    os: String,
+    port: u16,
+    pubkey: String,
+    ts: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct WireHeader {
+    op: String,
+    #[serde(default)]
+    device_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    os: String,
+    #[serde(default)]
+    port: u16,
+    #[serde(default)]
+    pubkey: String,
+    #[serde(default)]
+    challenge: String,
+    #[serde(default)]
+    sig: String,
+    #[serde(default)]
+    transfer_id: String,
+    #[serde(default)]
+    file_name: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    sha256: String,
+    #[serde(default)]
+    text: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct WireReply {
+    ok: bool,
+    #[serde(default)]
+    accepted: bool,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    device_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    os: String,
+    #[serde(default)]
+    port: u16,
+    #[serde(default)]
+    pubkey: String,
+    #[serde(default)]
+    sig: String,
+}
+
+// ---------- 内部运行时状态 ----------
+
+struct SeenPeer {
+    device_id: String,
+    name: String,
+    os: String,
+    pubkey_hex: String,
+    ip: String,
+    port: u16,
+    last_seen_ts: i64,
+}
+
+struct Inner {
+    identity: Option<Identity>,
+    config: LanConfig,
+    trusted: HashMap<String, TrustedPeer>,
+    seen: HashMap<String, SeenPeer>,
+    transfers: Vec<TransferView>,
+    pending_pairs: HashMap<String, (PairRequestView, oneshot::Sender<bool>)>,
+    pending_transfers: HashMap<String, oneshot::Sender<bool>>,
+    port: u16,
+    discovery_ok: bool,
+    default_save_dir: PathBuf,
+    last_emit_ms: HashMap<String, i64>,
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            identity: None,
+            config: LanConfig::default(),
+            trusted: HashMap::new(),
+            seen: HashMap::new(),
+            transfers: Vec::new(),
+            pending_pairs: HashMap::new(),
+            pending_transfers: HashMap::new(),
+            port: 0,
+            discovery_ok: false,
+            default_save_dir: PathBuf::new(),
+            last_emit_ms: HashMap::new(),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct LanState(Arc<Mutex<Inner>>);
+
+// ---------- 文件读写 ----------
+
+fn identity_file(paths: &Paths) -> PathBuf {
+    paths.root.join("secrets").join("lan_identity.json")
+}
+
+fn peers_file(paths: &Paths) -> PathBuf {
+    paths.root.join("secrets").join("lan_peers.json")
+}
+
+fn config_file(paths: &Paths) -> PathBuf {
+    paths.config.join("lan.json")
+}
+
+fn load_or_create_identity(paths: &Paths) -> Identity {
+    let file = identity_file(paths);
+    if let Ok(bytes) = std::fs::read(&file) {
+        if let Ok(id) = serde_json::from_slice::<Identity>(&bytes) {
+            if id.signing_key().is_ok() && !id.device_id.is_empty() {
+                return id;
+            }
+        }
+    }
+    let mut secret = [0u8; 32];
+    let _ = getrandom::fill(&mut secret);
+    let key = SigningKey::from_bytes(&secret);
+    let id = Identity {
+        device_id: format!("any-{}", random_hex(8)),
+        signing_key_hex: hex_encode(&secret),
+        pubkey_hex: hex_encode(&key.verifying_key().to_bytes()),
+    };
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_vec_pretty(&id) {
+        let tmp = file.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            restrict(&tmp, 0o600);
+            let _ = std::fs::rename(&tmp, &file);
+        }
+    }
+    id
+}
+
+fn load_trusted(paths: &Paths) -> HashMap<String, TrustedPeer> {
+    let Ok(bytes) = std::fs::read(peers_file(paths)) else { return HashMap::new() };
+    let Ok(list) = serde_json::from_slice::<Vec<TrustedPeer>>(&bytes) else { return HashMap::new() };
+    list.into_iter().map(|p| (p.device_id.clone(), p)).collect()
+}
+
+fn save_trusted(paths: &Paths, map: &HashMap<String, TrustedPeer>) {
+    let file = peers_file(paths);
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let list: Vec<&TrustedPeer> = map.values().collect();
+    if let Ok(json) = serde_json::to_vec_pretty(&list) {
+        let tmp = file.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            restrict(&tmp, 0o600);
+            let _ = std::fs::rename(&tmp, &file);
+        }
+    }
+}
+
+fn load_config(paths: &Paths) -> LanConfig {
+    let Ok(bytes) = std::fs::read(config_file(paths)) else { return LanConfig::default() };
+    serde_json::from_slice::<LanConfig>(&bytes).unwrap_or_default()
+}
+
+fn save_config(paths: &Paths, cfg: &LanConfig) {
+    let file = config_file(paths);
+    if let Ok(json) = serde_json::to_vec_pretty(cfg) {
+        let _ = std::fs::write(file, json);
+    }
+}
+
+fn effective_save_dir(inner: &Inner) -> PathBuf {
+    if let Some(custom) = &inner.config.save_dir {
+        let p = PathBuf::from(custom.trim());
+        if !custom.trim().is_empty() {
+            return p;
+        }
+    }
+    inner.default_save_dir.clone()
+}
+
+fn build_state_view(inner: &Inner) -> LanStateView {
+    let now = now_ms();
+    let id = inner.identity.as_ref();
+    let self_info = SelfInfo {
+        device_id: id.map(|x| x.device_id.clone()).unwrap_or_default(),
+        name: inner.config.device_name.clone(),
+        os: current_os().into(),
+        fingerprint: id.map(|x| x.fingerprint()).unwrap_or_default(),
+        port: inner.port,
+        discovery_ok: inner.discovery_ok,
+        save_dir: effective_save_dir(inner).to_string_lossy().into_owned(),
+    };
+
+    let mut peers_map: HashMap<String, PeerView> = HashMap::new();
+    for t in inner.trusted.values() {
+        let online = now - t.last_seen_ts <= PEER_STALE_MS;
+        peers_map.insert(
+            t.device_id.clone(),
+            PeerView {
+                device_id: t.device_id.clone(),
+                name: t.name.clone(),
+                os: t.os.clone(),
+                ip: t.last_ip.clone(),
+                port: t.last_port,
+                fingerprint: t.fingerprint.clone(),
+                trusted: true,
+                online,
+                last_seen_ts: t.last_seen_ts,
+                paired_ts: Some(t.paired_ts),
+            },
+        );
+    }
+    for s in inner.seen.values() {
+        if now - s.last_seen_ts > PEER_STALE_MS {
+            continue;
+        }
+        let trusted_entry = inner.trusted.get(&s.device_id);
+        let fp = pubkey_fingerprint(&s.pubkey_hex);
+        // 公钥指纹不一致时不覆盖已信任设备的信息
+        if let Some(t) = trusted_entry {
+            if t.pubkey_hex != s.pubkey_hex {
+                continue;
+            }
+        }
+        peers_map.insert(
+            s.device_id.clone(),
+            PeerView {
+                device_id: s.device_id.clone(),
+                name: s.name.clone(),
+                os: s.os.clone(),
+                ip: s.ip.clone(),
+                port: s.port,
+                fingerprint: fp,
+                trusted: trusted_entry.is_some(),
+                online: true,
+                last_seen_ts: s.last_seen_ts,
+                paired_ts: trusted_entry.map(|t| t.paired_ts),
+            },
+        );
+    }
+
+    let mut peers: Vec<PeerView> = peers_map.into_values().collect();
+    peers.sort_by(|a, b| {
+        b.online
+            .cmp(&a.online)
+            .then_with(|| b.trusted.cmp(&a.trusted))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let mut pending_pairs: Vec<PairRequestView> = inner.pending_pairs.values().map(|(v, _)| v.clone()).collect();
+    pending_pairs.sort_by(|a, b| b.created_ts.cmp(&a.created_ts));
+
+    LanStateView {
+        self_info,
+        config: inner.config.clone(),
+        peers,
+        pending_pairs,
+        transfers: inner.transfers.clone(),
+    }
+}
+
+fn emit_peers<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit("lan-peers-changed", ());
+}
+
+fn upsert_transfer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, item: TransferView, force_emit: bool) {
+    let should_emit = {
+        let mut inner = lan.0.lock().unwrap();
+        if let Some(existing) = inner.transfers.iter_mut().find(|t| t.id == item.id) {
+            *existing = item.clone();
+        } else {
+            inner.transfers.insert(0, item.clone());
+            if inner.transfers.len() > MAX_TRANSFERS {
+                inner.transfers.truncate(MAX_TRANSFERS);
+            }
+        }
+        let now = now_ms();
+        let last = inner.last_emit_ms.get(&item.id).copied().unwrap_or(0);
+        if force_emit || now - last >= 120 {
+            inner.last_emit_ms.insert(item.id.clone(), now);
+            if item.status != "transferring" {
+                inner.last_emit_ms.remove(&item.id);
+            }
+            true
+        } else {
+            false
+        }
+    };
+    if should_emit {
+        let _ = app.emit("lan-transfer-updated", &item);
+    }
+}
+
+fn record_peer_seen<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: String, name: String, os: String, pubkey_hex: String, ip: String, port: u16) {
+    if peer_id.is_empty() || port == 0 || pubkey_hex.len() != 64 {
+        return;
+    }
+    let changed = {
+        let mut inner = lan.0.lock().unwrap();
+        if inner.identity.as_ref().map(|x| x.device_id.as_str()) == Some(peer_id.as_str()) {
+            return;
+        }
+        let now = now_ms();
+        let prev = inner.seen.get(&peer_id);
+        let changed = match prev {
+            None => true,
+            Some(p) => p.name != name || p.ip != ip || p.port != port || now - p.last_seen_ts > PEER_STALE_MS,
+        };
+        inner.seen.insert(
+            peer_id.clone(),
+            SeenPeer {
+                device_id: peer_id.clone(),
+                name: name.clone(),
+                os: os.clone(),
+                pubkey_hex: pubkey_hex.clone(),
+                ip: ip.clone(),
+                port,
+                last_seen_ts: now,
+            },
+        );
+        if let Some(t) = inner.trusted.get_mut(&peer_id) {
+            if t.pubkey_hex == pubkey_hex {
+                t.name = name;
+                t.os = os;
+                t.last_ip = ip;
+                t.last_port = port;
+                t.last_seen_ts = now;
+            }
+        }
+        changed
+    };
+    if changed {
+        emit_peers(app);
+    }
+}
+
+fn peer_endpoint(lan: &LanState, peer_id: &str) -> Result<(String, u16, String, String, bool), String> {
+    let inner = lan.0.lock().unwrap();
+    if let Some(s) = inner.seen.get(peer_id) {
+        let trusted = inner.trusted.get(peer_id).map(|t| t.pubkey_hex == s.pubkey_hex).unwrap_or(false);
+        return Ok((s.ip.clone(), s.port, s.name.clone(), s.pubkey_hex.clone(), trusted));
+    }
+    if let Some(t) = inner.trusted.get(peer_id) {
+        return Ok((t.last_ip.clone(), t.last_port, t.name.clone(), t.pubkey_hex.clone(), true));
+    }
+    Err("未找到该设备，请确认两边在同一个 Wi-Fi 下".into())
+}
+
+// ---------- 网络收发基础 ----------
+
+async fn write_json_line<W: AsyncWriteExt + Unpin>(w: &mut W, value: &impl Serialize) -> Result<(), String> {
+    let mut line = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    line.push(b'\n');
+    w.write_all(&line).await.map_err(|e| e.to_string())?;
+    w.flush().await.map_err(|e| e.to_string())
+}
+
+async fn read_json_line<R: AsyncBufReadExt + Unpin, T: for<'de> Deserialize<'de>>(reader: &mut R) -> Result<T, String> {
+    let mut buf = Vec::new();
+    let mut limited = reader.take(MAX_HEADER_BYTES as u64);
+    let n = limited.read_until(b'\n', &mut buf).await.map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err("连接已关闭".into());
+    }
+    serde_json::from_slice(&buf).map_err(|e| format!("协议解析失败：{e}"))
+}
+
+// ---------- 启动监听与发现 ----------
+
+pub fn start<R: Runtime>(app: &AppHandle<R>) {
+    let paths = app.state::<Paths>().inner().clone();
+    let lan = app.state::<LanState>().inner().clone();
+    let identity = load_or_create_identity(&paths);
+    let trusted = load_trusted(&paths);
+    let config = load_config(&paths);
+    let default_save = default_downloads_dir(app);
+    {
+        let mut inner = lan.0.lock().unwrap();
+        inner.identity = Some(identity);
+        inner.trusted = trusted;
+        inner.config = config;
+        inner.default_save_dir = default_save;
+    }
+
+    let app_tcp = app.clone();
+    let lan_tcp = lan.clone();
+    tauri::async_runtime::spawn(async move {
+        let listener = match TcpListener::bind(("0.0.0.0", PREFERRED_TCP_PORT)).await {
+            Ok(l) => l,
+            Err(_) => match TcpListener::bind(("0.0.0.0", 0)).await {
+                Ok(l) => l,
+                Err(_) => return,
+            },
+        };
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+        {
+            let mut inner = lan_tcp.0.lock().unwrap();
+            inner.port = port;
+        }
+        emit_peers(&app_tcp);
+
+        // 启动 UDP 自动发现任务
+        let app_disc = app_tcp.clone();
+        let lan_disc = lan_tcp.clone();
+        tauri::async_runtime::spawn(async move {
+            run_discovery(app_disc, lan_disc, port).await;
+        });
+
+        loop {
+            let Ok((stream, addr)) = listener.accept().await else {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            };
+            let app_c = app_tcp.clone();
+            let lan_c = lan_tcp.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = handle_connection(app_c, lan_c, stream, addr).await;
+            });
+        }
+    });
+}
+
+async fn run_discovery<R: Runtime>(app: AppHandle<R>, lan: LanState, tcp_port: u16) {
+    let bind_addr = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, DISCOVERY_PORT);
+    let std_sock = match std::net::UdpSocket::bind(bind_addr) {
+        Ok(s) => s,
+        Err(_) => match std::net::UdpSocket::bind("0.0.0.0:0") {
+            Ok(s) => s,
+            Err(_) => return,
+        },
+    };
+    let _ = std_sock.set_broadcast(true);
+    let _ = std_sock.set_multicast_loop_v4(false);
+    let joined = std_sock.join_multicast_v4(&DISCOVERY_GROUP, &Ipv4Addr::UNSPECIFIED).is_ok();
+    let _ = std_sock.set_nonblocking(true);
+    let Ok(sock) = UdpSocket::from_std(std_sock) else { return };
+
+    {
+        let mut inner = lan.0.lock().unwrap();
+        inner.discovery_ok = joined;
+    }
+    emit_peers(&app);
+
+    let sock = Arc::new(sock);
+    let sock_tx = sock.clone();
+    let lan_tx = lan.clone();
+    let app_tx = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut last_prune = now_ms();
+        loop {
+            let (enabled, beacon) = {
+                let inner = lan_tx.0.lock().unwrap();
+                let b = inner.identity.as_ref().map(|id| Beacon {
+                    v: 1,
+                    app: "any-lan".into(),
+                    device_id: id.device_id.clone(),
+                    name: inner.config.device_name.clone(),
+                    os: current_os().into(),
+                    port: tcp_port,
+                    pubkey: id.pubkey_hex.clone(),
+                    ts: now_ms(),
+                });
+                (inner.config.enabled, b)
+            };
+            if enabled {
+                if let Some(b) = beacon {
+                    if let Ok(bytes) = serde_json::to_vec(&b) {
+                        let _ = sock_tx.send_to(&bytes, (DISCOVERY_GROUP, DISCOVERY_PORT)).await;
+                        let _ = sock_tx.send_to(&bytes, (Ipv4Addr::BROADCAST, DISCOVERY_PORT)).await;
+                    }
+                }
+            }
+            if now_ms() - last_prune >= 5_000 {
+                last_prune = now_ms();
+                let changed = {
+                    let mut inner = lan_tx.0.lock().unwrap();
+                    let before = inner.seen.len();
+                    let now = now_ms();
+                    inner.seen.retain(|_, s| now - s.last_seen_ts <= PEER_STALE_MS * 2);
+                    before != inner.seen.len()
+                };
+                if changed {
+                    emit_peers(&app_tx);
+                }
+            }
+            tokio::time::sleep(BEACON_INTERVAL).await;
+        }
+    });
+
+    let mut buf = [0u8; 2048];
+    loop {
+        match sock.recv_from(&mut buf).await {
+            Ok((n, src)) => {
+                let Ok(beacon) = serde_json::from_slice::<Beacon>(&buf[..n]) else { continue };
+                if beacon.app != "any-lan" || beacon.v != 1 {
+                    continue;
+                }
+                let enabled = lan.0.lock().unwrap().config.enabled;
+                if !enabled {
+                    continue;
+                }
+                record_peer_seen(
+                    &app,
+                    &lan,
+                    beacon.device_id,
+                    beacon.name,
+                    beacon.os,
+                    beacon.pubkey,
+                    src.ip().to_string(),
+                    beacon.port,
+                );
+            }
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
+}
+
+// ---------- 服务端连接处理 ----------
+
+async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream: TcpStream, addr: SocketAddr) -> Result<(), String> {
+    let mut reader = BufReader::new(stream);
+    let hdr: WireHeader = read_json_line(&mut reader).await?;
+    let peer_ip = addr.ip().to_string();
+
+    let (enabled, identity, self_name, self_port) = {
+        let inner = lan.0.lock().unwrap();
+        (inner.config.enabled, inner.identity.clone(), inner.config.device_name.clone(), inner.port)
+    };
+    let Some(id) = identity else {
+        let reply = WireReply { ok: false, accepted: false, message: "本机身份未就绪".into(), ..empty_reply() };
+        return write_json_line(reader.get_mut(), &reply).await;
+    };
+    if !enabled {
+        let reply = WireReply { ok: false, accepted: false, message: "对方已关闭局域网互联".into(), ..empty_reply() };
+        return write_json_line(reader.get_mut(), &reply).await;
+    }
+
+    match hdr.op.as_str() {
+        "hello" => {
+            let key = id.signing_key()?;
+            let sig = sign_message(&key, &format!("hello:{}:{}", id.device_id, hdr.challenge));
+            let reply = WireReply {
+                ok: true,
+                accepted: true,
+                device_id: id.device_id,
+                name: self_name,
+                os: current_os().into(),
+                port: self_port,
+                pubkey: id.pubkey_hex,
+                sig,
+                message: String::new(),
+            };
+            write_json_line(reader.get_mut(), &reply).await
+        }
+        "pair_request" => {
+            let expected_msg = format!("pair:{}:{}", hdr.device_id, hdr.challenge);
+            if hdr.device_id.is_empty() || !verify_signature(&hdr.pubkey, &expected_msg, &hdr.sig) {
+                let reply = WireReply { ok: false, accepted: false, message: "配对签名校验失败".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            record_peer_seen(&app, &lan, hdr.device_id.clone(), hdr.name.clone(), hdr.os.clone(), hdr.pubkey.clone(), peer_ip.clone(), hdr.port);
+            let request_id = random_hex(8);
+            let code = pairing_code(&id.pubkey_hex, &hdr.pubkey, &hdr.challenge);
+            let view = PairRequestView {
+                request_id: request_id.clone(),
+                device_id: hdr.device_id.clone(),
+                name: hdr.name.clone(),
+                os: hdr.os.clone(),
+                ip: peer_ip.clone(),
+                fingerprint: pubkey_fingerprint(&hdr.pubkey),
+                code,
+                created_ts: now_ms(),
+            };
+            let (tx, rx) = oneshot::channel();
+            {
+                let mut inner = lan.0.lock().unwrap();
+                inner.pending_pairs.insert(request_id.clone(), (view.clone(), tx));
+            }
+            let _ = app.emit("lan-pair-request", &view);
+            emit_peers(&app);
+
+            let accepted = tokio::time::timeout(PAIR_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).unwrap_or(false);
+            {
+                let mut inner = lan.0.lock().unwrap();
+                inner.pending_pairs.remove(&request_id);
+            }
+            if accepted {
+                let paths = app.state::<Paths>().inner().clone();
+                let mut inner = lan.0.lock().unwrap();
+                let now = now_ms();
+                inner.trusted.insert(
+                    hdr.device_id.clone(),
+                    TrustedPeer {
+                        device_id: hdr.device_id,
+                        name: hdr.name,
+                        os: hdr.os,
+                        pubkey_hex: hdr.pubkey,
+                        fingerprint: view.fingerprint,
+                        last_ip: peer_ip,
+                        last_port: hdr.port,
+                        last_seen_ts: now,
+                        paired_ts: now,
+                    },
+                );
+                save_trusted(&paths, &inner.trusted);
+            }
+            emit_peers(&app);
+
+            let key = id.signing_key()?;
+            let sig = sign_message(&key, &format!("pair-reply:{}:{}:{}", id.device_id, hdr.challenge, accepted));
+            let reply = WireReply {
+                ok: true,
+                accepted,
+                device_id: id.device_id,
+                name: self_name,
+                os: current_os().into(),
+                port: self_port,
+                pubkey: id.pubkey_hex,
+                sig,
+                message: if accepted { "已配对".into() } else { "对方拒绝或超时".into() },
+            };
+            write_json_line(reader.get_mut(), &reply).await
+        }
+        "text" => {
+            let sig_msg = format!("text:{}:{}:{}", hdr.device_id, hdr.transfer_id, sha256_hex(hdr.text.as_bytes()));
+            if !verify_signature(&hdr.pubkey, &sig_msg, &hdr.sig) {
+                let reply = WireReply { ok: false, accepted: false, message: "签名校验失败".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            let (is_trusted, auto_accept) = {
+                let inner = lan.0.lock().unwrap();
+                let t = inner.trusted.get(&hdr.device_id).map(|p| p.pubkey_hex == hdr.pubkey).unwrap_or(false);
+                (t, inner.config.auto_accept_trusted)
+            };
+            let tid = if hdr.transfer_id.is_empty() { random_hex(8) } else { hdr.transfer_id };
+            let preview: String = hdr.text.chars().take(48).collect();
+            let mut item = TransferView {
+                id: tid.clone(),
+                direction: "receive".into(),
+                kind: "text".into(),
+                peer_id: hdr.device_id,
+                peer_name: hdr.name,
+                name: preview,
+                text: Some(hdr.text.clone()),
+                path: None,
+                size: hdr.text.len() as u64,
+                transferred: 0,
+                status: if is_trusted && auto_accept { "done".into() } else { "pending".into() },
+                error: None,
+                ts: now_ms(),
+            };
+            if is_trusted && auto_accept {
+                item.transferred = item.size;
+                upsert_transfer(&app, &lan, item, true);
+                let reply = WireReply { ok: true, accepted: true, message: "已接收".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            let (tx, rx) = oneshot::channel();
+            {
+                let mut inner = lan.0.lock().unwrap();
+                inner.pending_transfers.insert(tid.clone(), tx);
+            }
+            upsert_transfer(&app, &lan, item.clone(), true);
+            let accepted = tokio::time::timeout(OFFER_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).unwrap_or(false);
+            {
+                let mut inner = lan.0.lock().unwrap();
+                inner.pending_transfers.remove(&tid);
+            }
+            item.status = if accepted { "done".into() } else { "rejected".into() };
+            if accepted {
+                item.transferred = item.size;
+            }
+            upsert_transfer(&app, &lan, item, true);
+            let reply = WireReply { ok: true, accepted, message: if accepted { "已接收".into() } else { "已拒绝".into() }, ..empty_reply() };
+            write_json_line(reader.get_mut(), &reply).await
+        }
+        "file_offer" => {
+            let sig_msg = format!("file:{}:{}:{}:{}:{}", hdr.device_id, hdr.transfer_id, hdr.file_name, hdr.size, hdr.sha256);
+            if !verify_signature(&hdr.pubkey, &sig_msg, &hdr.sig) {
+                let reply = WireReply { ok: false, accepted: false, message: "文件签名校验失败".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            let (is_trusted, auto_accept, save_dir) = {
+                let inner = lan.0.lock().unwrap();
+                let t = inner.trusted.get(&hdr.device_id).map(|p| p.pubkey_hex == hdr.pubkey).unwrap_or(false);
+                (t, inner.config.auto_accept_trusted, effective_save_dir(&inner))
+            };
+            let tid = if hdr.transfer_id.is_empty() { random_hex(8) } else { hdr.transfer_id };
+            let clean_name = sanitize_filename(&hdr.file_name);
+            let mut item = TransferView {
+                id: tid.clone(),
+                direction: "receive".into(),
+                kind: "file".into(),
+                peer_id: hdr.device_id,
+                peer_name: hdr.name,
+                name: clean_name.clone(),
+                text: None,
+                path: None,
+                size: hdr.size,
+                transferred: 0,
+                status: if is_trusted && auto_accept { "transferring".into() } else { "pending".into() },
+                error: None,
+                ts: now_ms(),
+            };
+            let accepted = if is_trusted && auto_accept {
+                upsert_transfer(&app, &lan, item.clone(), true);
+                true
+            } else {
+                let (tx, rx) = oneshot::channel();
+                {
+                    let mut inner = lan.0.lock().unwrap();
+                    inner.pending_transfers.insert(tid.clone(), tx);
+                }
+                upsert_transfer(&app, &lan, item.clone(), true);
+                let ok = tokio::time::timeout(OFFER_TIMEOUT, rx).await.ok().and_then(|r| r.ok()).unwrap_or(false);
+                {
+                    let mut inner = lan.0.lock().unwrap();
+                    inner.pending_transfers.remove(&tid);
+                }
+                ok
+            };
+
+            let reply = WireReply { ok: true, accepted, message: if accepted { "开始接收".into() } else { "已拒绝".into() }, ..empty_reply() };
+            write_json_line(reader.get_mut(), &reply).await?;
+            if !accepted {
+                item.status = "rejected".into();
+                upsert_transfer(&app, &lan, item, true);
+                return Ok(());
+            }
+
+            item.status = "transferring".into();
+            upsert_transfer(&app, &lan, item.clone(), true);
+
+            if let Err(e) = std::fs::create_dir_all(&save_dir) {
+                item.status = "failed".into();
+                item.error = Some(format!("无法创建保存目录：{e}"));
+                upsert_transfer(&app, &lan, item, true);
+                return Ok(());
+            }
+            let dest = unique_dest(&save_dir, &clean_name);
+            let part = dest.with_extension(format!("{}.anypart", dest.extension().and_then(|e| e.to_str()).unwrap_or("bin")));
+            let mut out = match File::create(&part).await {
+                Ok(f) => f,
+                Err(e) => {
+                    item.status = "failed".into();
+                    item.error = Some(format!("无法写入文件：{e}"));
+                    upsert_transfer(&app, &lan, item, true);
+                    return Ok(());
+                }
+            };
+
+            let mut remaining = hdr.size;
+            let mut received = 0u64;
+            let mut hasher = Sha256::new();
+            let mut buf = vec![0u8; CHUNK_SIZE];
+            let stream_res: Result<(), String> = async {
+                while remaining > 0 {
+                    let want = (remaining as usize).min(CHUNK_SIZE);
+                    let n = tokio::time::timeout(Duration::from_secs(30), reader.read(&mut buf[..want]))
+                        .await
+                        .map_err(|_| "接收超时".to_string())?
+                        .map_err(|e| format!("读取失败：{e}"))?;
+                    if n == 0 {
+                        return Err("对方提前断开连接".into());
+                    }
+                    out.write_all(&buf[..n]).await.map_err(|e| format!("写入失败：{e}"))?;
+                    hasher.update(&buf[..n]);
+                    remaining -= n as u64;
+                    received += n as u64;
+                    item.transferred = received;
+                    upsert_transfer(&app, &lan, item.clone(), false);
+                }
+                out.flush().await.map_err(|e| format!("刷盘失败：{e}"))?;
+                Ok(())
+            }
+            .await;
+            drop(out);
+
+            if let Err(e) = stream_res {
+                let _ = tokio::fs::remove_file(&part).await;
+                item.status = "failed".into();
+                item.error = Some(e);
+                upsert_transfer(&app, &lan, item, true);
+                let _ = write_json_line(reader.get_mut(), &WireReply { ok: false, accepted: false, message: "接收失败".into(), ..empty_reply() }).await;
+                return Ok(());
+            }
+
+            let actual_hash = hex_encode(&hasher.finalize());
+            if !hdr.sha256.is_empty() && actual_hash != hdr.sha256 {
+                let _ = tokio::fs::remove_file(&part).await;
+                item.status = "failed".into();
+                item.error = Some("文件校验失败（SHA-256 不一致）".into());
+                upsert_transfer(&app, &lan, item, true);
+                let _ = write_json_line(reader.get_mut(), &WireReply { ok: false, accepted: false, message: "校验失败".into(), ..empty_reply() }).await;
+                return Ok(());
+            }
+
+            if let Err(e) = tokio::fs::rename(&part, &dest).await {
+                let _ = tokio::fs::remove_file(&part).await;
+                item.status = "failed".into();
+                item.error = Some(format!("保存文件失败：{e}"));
+                upsert_transfer(&app, &lan, item, true);
+                return Ok(());
+            }
+
+            item.status = "done".into();
+            item.transferred = hdr.size;
+            item.path = Some(dest.to_string_lossy().into_owned());
+            item.name = dest.file_name().and_then(|s| s.to_str()).unwrap_or(&clean_name).to_string();
+            upsert_transfer(&app, &lan, item, true);
+            let _ = write_json_line(reader.get_mut(), &WireReply { ok: true, accepted: true, message: "已保存".into(), ..empty_reply() }).await;
+            Ok(())
+        }
+        _ => {
+            let reply = WireReply { ok: false, accepted: false, message: "未知操作".into(), ..empty_reply() };
+            write_json_line(reader.get_mut(), &reply).await
+        }
+    }
+}
+
+fn empty_reply() -> WireReply {
+    WireReply {
+        ok: false,
+        accepted: false,
+        message: String::new(),
+        device_id: String::new(),
+        name: String::new(),
+        os: String::new(),
+        port: 0,
+        pubkey: String::new(),
+        sig: String::new(),
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    hex_encode(&Sha256::digest(bytes))
+}
+
+async fn file_sha256(path: &Path) -> Result<(u64, String), String> {
+    let mut f = File::open(path).await.map_err(|e| format!("无法打开文件：{e}"))?;
+    let meta = f.metadata().await.map_err(|e| format!("无法读取文件信息：{e}"))?;
+    if !meta.is_file() {
+        return Err("暂不支持直接发送文件夹".into());
+    }
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    loop {
+        let n = f.read(&mut buf).await.map_err(|e| format!("读取文件失败：{e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok((meta.len(), hex_encode(&hasher.finalize())))
+}
+
+fn parse_probe_addr(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("请输入 IP 地址".into());
+    }
+    if trimmed.contains(':') {
+        Ok(trimmed.to_string())
+    } else {
+        Ok(format!("{trimmed}:{PREFERRED_TCP_PORT}"))
+    }
+}
+
+// ---------- Tauri 命令 ----------
+
+#[tauri::command]
+pub fn lan_state(lan: State<'_, LanState>) -> LanStateView {
+    build_state_view(&lan.0.lock().unwrap())
+}
+
+#[tauri::command]
+pub fn lan_update_config(
+    app: AppHandle,
+    paths: State<'_, Paths>,
+    lan: State<'_, LanState>,
+    enabled: bool,
+    device_name: String,
+    auto_accept_trusted: bool,
+    save_dir: Option<String>,
+) -> LanStateView {
+    let view = {
+        let mut inner = lan.0.lock().unwrap();
+        let name = device_name.trim();
+        inner.config = LanConfig {
+            enabled,
+            device_name: if name.is_empty() { default_device_name() } else { name.to_string() },
+            auto_accept_trusted,
+            save_dir: save_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        };
+        save_config(&paths, &inner.config);
+        build_state_view(&inner)
+    };
+    emit_peers(&app);
+    view
+}
+
+#[tauri::command]
+pub async fn lan_probe_addr(app: AppHandle, lan: State<'_, LanState>, addr: String) -> Result<PeerView, String> {
+    let target = parse_probe_addr(&addr)?;
+    let (id, name, port) = {
+        let inner = lan.0.lock().unwrap();
+        (inner.identity.clone().ok_or("本机身份未就绪")?, inner.config.device_name.clone(), inner.port)
+    };
+    let challenge = random_hex(12);
+    let stream = tokio::time::timeout(Duration::from_secs(4), TcpStream::connect(&target))
+        .await
+        .map_err(|_| "连接超时，请检查 IP、端口或防火墙".to_string())?
+        .map_err(|e| format!("无法连接：{e}"))?;
+    let peer_ip = stream.peer_addr().map(|a| a.ip().to_string()).unwrap_or_else(|_| target.split(':').next().unwrap_or("").to_string());
+    let mut reader = BufReader::new(stream);
+    let hdr = WireHeader {
+        op: "hello".into(),
+        device_id: id.device_id,
+        name,
+        os: current_os().into(),
+        port,
+        pubkey: id.pubkey_hex,
+        challenge: challenge.clone(),
+        ..empty_header()
+    };
+    write_json_line(reader.get_mut(), &hdr).await?;
+    let reply: WireReply = read_json_line(&mut reader).await?;
+    if !reply.ok {
+        return Err(if reply.message.is_empty() { "握手失败".into() } else { reply.message });
+    }
+    let expected = format!("hello:{}:{challenge}", reply.device_id);
+    if !verify_signature(&reply.pubkey, &expected, &reply.sig) {
+        return Err("对方设备签名无效".into());
+    }
+    record_peer_seen(&app, &lan, reply.device_id.clone(), reply.name, reply.os, reply.pubkey, peer_ip, reply.port);
+    let view = build_state_view(&lan.0.lock().unwrap());
+    view.peers.into_iter().find(|p| p.device_id == reply.device_id).ok_or_else(|| "未能登记该设备".into())
+}
+
+#[tauri::command]
+pub async fn lan_pair_request(app: AppHandle, paths: State<'_, Paths>, lan: State<'_, LanState>, peer_id: String) -> Result<String, String> {
+    let (ip, port, _peer_name, _peer_pk, _trusted) = peer_endpoint(&lan, &peer_id)?;
+    let (id, self_name, self_port) = {
+        let inner = lan.0.lock().unwrap();
+        (inner.identity.clone().ok_or("本机身份未就绪")?, inner.config.device_name.clone(), inner.port)
+    };
+    let challenge = random_hex(12);
+    let key = id.signing_key()?;
+    let sig = sign_message(&key, &format!("pair:{}:{challenge}", id.device_id));
+    let stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(format!("{ip}:{port}")))
+        .await
+        .map_err(|_| "连接超时".to_string())?
+        .map_err(|e| format!("无法连接对方设备：{e}"))?;
+    let mut reader = BufReader::new(stream);
+    let hdr = WireHeader {
+        op: "pair_request".into(),
+        device_id: id.device_id.clone(),
+        name: self_name,
+        os: current_os().into(),
+        port: self_port,
+        pubkey: id.pubkey_hex.clone(),
+        challenge: challenge.clone(),
+        sig,
+        ..empty_header()
+    };
+    write_json_line(reader.get_mut(), &hdr).await?;
+    let reply: WireReply = tokio::time::timeout(PAIR_TIMEOUT + Duration::from_secs(5), read_json_line(&mut reader))
+        .await
+        .map_err(|_| "等待对方确认超时".to_string())??;
+    if !reply.ok {
+        return Err(reply.message);
+    }
+    if !reply.accepted {
+        return Err(if reply.message.is_empty() { "对方拒绝了配对".into() } else { reply.message });
+    }
+    let expected = format!("pair-reply:{}:{challenge}:true", reply.device_id);
+    if !verify_signature(&reply.pubkey, &expected, &reply.sig) {
+        return Err("配对回执签名无效".into());
+    }
+    let code = pairing_code(&id.pubkey_hex, &reply.pubkey, &challenge);
+    {
+        let mut inner = lan.0.lock().unwrap();
+        let now = now_ms();
+        inner.trusted.insert(
+            reply.device_id.clone(),
+            TrustedPeer {
+                device_id: reply.device_id,
+                name: reply.name,
+                os: reply.os,
+                fingerprint: pubkey_fingerprint(&reply.pubkey),
+                pubkey_hex: reply.pubkey,
+                last_ip: ip,
+                last_port: reply.port,
+                last_seen_ts: now,
+                paired_ts: now,
+            },
+        );
+        save_trusted(&paths, &inner.trusted);
+    }
+    emit_peers(&app);
+    Ok(code)
+}
+
+#[tauri::command]
+pub fn lan_pair_respond(lan: State<'_, LanState>, request_id: String, accept: bool) -> Result<(), String> {
+    let tx = lan.0.lock().unwrap().pending_pairs.remove(&request_id).map(|(_, tx)| tx).ok_or("配对请求已过期")?;
+    let _ = tx.send(accept);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lan_unpair(app: AppHandle, paths: State<'_, Paths>, lan: State<'_, LanState>, device_id: String) {
+    {
+        let mut inner = lan.0.lock().unwrap();
+        inner.trusted.remove(&device_id);
+        save_trusted(&paths, &inner.trusted);
+    }
+    emit_peers(&app);
+}
+
+#[tauri::command]
+pub async fn lan_send_text(app: AppHandle, lan: State<'_, LanState>, peer_id: String, text: String) -> Result<TransferView, String> {
+    if text.trim().is_empty() {
+        return Err("不能发送空文本".into());
+    }
+    let (ip, port, peer_name, _pk, _trusted) = peer_endpoint(&lan, &peer_id)?;
+    let (id, self_name, self_port) = {
+        let inner = lan.0.lock().unwrap();
+        (inner.identity.clone().ok_or("本机身份未就绪")?, inner.config.device_name.clone(), inner.port)
+    };
+    let tid = random_hex(8);
+    let key = id.signing_key()?;
+    let sig = sign_message(&key, &format!("text:{}:{tid}:{}", id.device_id, sha256_hex(text.as_bytes())));
+    let preview: String = text.chars().take(48).collect();
+    let mut item = TransferView {
+        id: tid.clone(),
+        direction: "send".into(),
+        kind: "text".into(),
+        peer_id,
+        peer_name,
+        name: preview,
+        text: Some(text.clone()),
+        path: None,
+        size: text.len() as u64,
+        transferred: 0,
+        status: "transferring".into(),
+        error: None,
+        ts: now_ms(),
+    };
+    upsert_transfer(&app, &lan, item.clone(), true);
+
+    let stream = match tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(format!("{ip}:{port}"))).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            item.status = "failed".into();
+            item.error = Some(format!("连接失败：{e}"));
+            upsert_transfer(&app, &lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+        Err(_) => {
+            item.status = "failed".into();
+            item.error = Some("连接超时".into());
+            upsert_transfer(&app, &lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+    };
+    let mut reader = BufReader::new(stream);
+    let hdr = WireHeader {
+        op: "text".into(),
+        device_id: id.device_id,
+        name: self_name,
+        os: current_os().into(),
+        port: self_port,
+        pubkey: id.pubkey_hex,
+        transfer_id: tid,
+        text,
+        sig,
+        ..empty_header()
+    };
+    if let Err(e) = write_json_line(reader.get_mut(), &hdr).await {
+        item.status = "failed".into();
+        item.error = Some(e.clone());
+        upsert_transfer(&app, &lan, item, true);
+        return Err(e);
+    }
+    let reply: WireReply = match tokio::time::timeout(OFFER_TIMEOUT + Duration::from_secs(5), read_json_line(&mut reader)).await {
+        Ok(Ok(r)) => r,
+        _ => {
+            item.status = "failed".into();
+            item.error = Some("等待对方响应超时".into());
+            upsert_transfer(&app, &lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+    };
+    if reply.ok && reply.accepted {
+        item.status = "done".into();
+        item.transferred = item.size;
+    } else {
+        item.status = "rejected".into();
+        item.error = Some(if reply.message.is_empty() { "对方拒绝接收".into() } else { reply.message });
+    }
+    upsert_transfer(&app, &lan, item.clone(), true);
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn lan_send_files(app: AppHandle, lan: State<'_, LanState>, peer_id: String, paths: Vec<String>) -> Result<Vec<TransferView>, String> {
+    if paths.is_empty() {
+        return Err("请选择要发送的文件".into());
+    }
+    let mut results = Vec::with_capacity(paths.len());
+    for raw in paths {
+        let p = PathBuf::from(&raw);
+        let item = send_one_file(&app, &lan, &peer_id, &p).await?;
+        results.push(item);
+    }
+    Ok(results)
+}
+
+async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: &str, path: &Path) -> Result<TransferView, String> {
+    let (ip, port, peer_name, _pk, _trusted) = peer_endpoint(lan, peer_id)?;
+    let (id, self_name, self_port) = {
+        let inner = lan.0.lock().unwrap();
+        (inner.identity.clone().ok_or("本机身份未就绪")?, inner.config.device_name.clone(), inner.port)
+    };
+    let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file").to_string();
+    let (size, sha256) = file_sha256(path).await?;
+    let tid = random_hex(8);
+    let key = id.signing_key()?;
+    let sig = sign_message(&key, &format!("file:{}:{tid}:{file_name}:{size}:{sha256}", id.device_id));
+    let mut item = TransferView {
+        id: tid.clone(),
+        direction: "send".into(),
+        kind: "file".into(),
+        peer_id: peer_id.to_string(),
+        peer_name,
+        name: file_name.clone(),
+        text: None,
+        path: Some(path.to_string_lossy().into_owned()),
+        size,
+        transferred: 0,
+        status: "pending".into(),
+        error: None,
+        ts: now_ms(),
+    };
+    upsert_transfer(app, lan, item.clone(), true);
+
+    let stream = match tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(format!("{ip}:{port}"))).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            item.status = "failed".into();
+            item.error = Some(format!("连接失败：{e}"));
+            upsert_transfer(app, lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+        Err(_) => {
+            item.status = "failed".into();
+            item.error = Some("连接超时".into());
+            upsert_transfer(app, lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+    };
+    let mut reader = BufReader::new(stream);
+    let hdr = WireHeader {
+        op: "file_offer".into(),
+        device_id: id.device_id,
+        name: self_name,
+        os: current_os().into(),
+        port: self_port,
+        pubkey: id.pubkey_hex,
+        transfer_id: tid,
+        file_name,
+        size,
+        sha256,
+        sig,
+        ..empty_header()
+    };
+    write_json_line(reader.get_mut(), &hdr).await?;
+    let reply: WireReply = tokio::time::timeout(OFFER_TIMEOUT + Duration::from_secs(5), read_json_line(&mut reader))
+        .await
+        .map_err(|_| "等待对方接收超时".to_string())??;
+    if !reply.ok || !reply.accepted {
+        item.status = "rejected".into();
+        item.error = Some(if reply.message.is_empty() { "对方拒绝接收".into() } else { reply.message });
+        upsert_transfer(app, lan, item.clone(), true);
+        return Ok(item);
+    }
+
+    item.status = "transferring".into();
+    upsert_transfer(app, lan, item.clone(), true);
+
+    let mut file = File::open(path).await.map_err(|e| format!("无法打开文件：{e}"))?;
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    let mut sent = 0u64;
+    let send_res: Result<(), String> = async {
+        loop {
+            let n = file.read(&mut buf).await.map_err(|e| format!("读取失败：{e}"))?;
+            if n == 0 {
+                break;
+            }
+            reader.get_mut().write_all(&buf[..n]).await.map_err(|e| format!("发送失败：{e}"))?;
+            sent += n as u64;
+            item.transferred = sent;
+            upsert_transfer(app, lan, item.clone(), false);
+        }
+        reader.get_mut().flush().await.map_err(|e| format!("刷新发送缓冲失败：{e}"))?;
+        Ok(())
+    }
+    .await;
+
+    if let Err(e) = send_res {
+        item.status = "failed".into();
+        item.error = Some(e.clone());
+        upsert_transfer(app, lan, item, true);
+        return Err(e);
+    }
+
+    let ack: WireReply = match tokio::time::timeout(Duration::from_secs(30), read_json_line(&mut reader)).await {
+        Ok(Ok(r)) => r,
+        _ => {
+            item.status = "failed".into();
+            item.error = Some("未收到对方完成确认".into());
+            upsert_transfer(app, lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+    };
+    if ack.ok {
+        item.status = "done".into();
+        item.transferred = size;
+    } else {
+        item.status = "failed".into();
+        item.error = Some(if ack.message.is_empty() { "对方保存失败".into() } else { ack.message });
+    }
+    upsert_transfer(app, lan, item.clone(), true);
+    Ok(item)
+}
+
+#[tauri::command]
+pub fn lan_respond_transfer(lan: State<'_, LanState>, transfer_id: String, accept: bool) -> Result<(), String> {
+    let tx = lan
+        .0
+        .lock()
+        .unwrap()
+        .pending_transfers
+        .remove(&transfer_id)
+        .ok_or("该传输请求已过期或已处理")?;
+    let _ = tx.send(accept);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lan_open_transfer_file(lan: State<'_, LanState>, transfer_id: String) -> Result<(), String> {
+    let path = lan
+        .0
+        .lock()
+        .unwrap()
+        .transfers
+        .iter()
+        .find(|t| t.id == transfer_id)
+        .and_then(|t| t.path.clone())
+        .ok_or("未找到文件路径")?;
+    let p = Path::new(&path);
+    if !p.exists() {
+        return Err("文件已被移动或删除".into());
+    }
+    storage::open_path(p)
+}
+
+#[tauri::command]
+pub fn lan_reveal_transfer_file(lan: State<'_, LanState>, transfer_id: String) -> Result<(), String> {
+    let path = lan
+        .0
+        .lock()
+        .unwrap()
+        .transfers
+        .iter()
+        .find(|t| t.id == transfer_id)
+        .and_then(|t| t.path.clone())
+        .ok_or("未找到文件路径")?;
+    let p = Path::new(&path);
+    if !p.exists() {
+        return Err("文件已被移动或删除".into());
+    }
+    storage::reveal_path(p)
+}
+
+#[tauri::command]
+pub fn lan_clear_transfers(app: AppHandle, lan: State<'_, LanState>) {
+    {
+        let mut inner = lan.0.lock().unwrap();
+        inner.transfers.retain(|t| t.status == "pending" || t.status == "transferring");
+    }
+    let _ = app.emit("lan-transfers-cleared", ());
+}
+
+fn empty_header() -> WireHeader {
+    WireHeader {
+        op: String::new(),
+        device_id: String::new(),
+        name: String::new(),
+        os: String::new(),
+        port: 0,
+        pubkey: String::new(),
+        challenge: String::new(),
+        sig: String::new(),
+        transfer_id: String::new(),
+        file_name: String::new(),
+        size: 0,
+        sha256: String::new(),
+        text: String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_code_is_symmetric_and_6_digits() {
+        let a = pairing_code("aa", "bb", "c1");
+        let b = pairing_code("bb", "aa", "c1");
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 6);
+        assert!(a.bytes().all(|x| x.is_ascii_digit()));
+        assert_ne!(a, pairing_code("aa", "bb", "c2"));
+    }
+
+    #[test]
+    fn filename_sanitization_blocks_traversal_and_bad_chars() {
+        assert_eq!(sanitize_filename("../../etc/passwd"), "passwd");
+        assert_eq!(sanitize_filename("C:\\Users\\a\\b:c*d?.png"), "b_c_d_.png");
+        assert_eq!(sanitize_filename("   ...  "), "received_file");
+    }
+
+    #[test]
+    fn ed25519_sign_and_verify_roundtrip() {
+        let key = SigningKey::from_bytes(&[9u8; 32]);
+        let pk = hex_encode(&key.verifying_key().to_bytes());
+        let sig = sign_message(&key, "hello:peer-1:nonce");
+        assert!(verify_signature(&pk, "hello:peer-1:nonce", &sig));
+        assert!(!verify_signature(&pk, "hello:peer-1:tampered", &sig));
+    }
+
+    #[test]
+    fn probe_addr_defaults_to_lan_port() {
+        assert_eq!(parse_probe_addr("192.168.1.10").unwrap(), format!("192.168.1.10:{PREFERRED_TCP_PORT}"));
+        assert_eq!(parse_probe_addr("100.64.0.2:49000").unwrap(), "100.64.0.2:49000");
+        assert!(parse_probe_addr("   ").is_err());
+    }
+}

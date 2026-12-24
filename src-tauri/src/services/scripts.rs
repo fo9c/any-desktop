@@ -153,12 +153,21 @@ async fn run_inner<R: Runtime>(
     let started = Instant::now();
     let _ = app.emit("module-status", running_status(module_id));
 
-    let mut child = Command::new("/bin/zsh")
-        .arg("-lc")
-        .arg(shell_quote(&path.to_string_lossy()))
+    #[cfg(unix)]
+    let mut cmd = {
+        let mut c = Command::new("/bin/zsh");
+        c.arg("-lc").arg(shell_quote(&path.to_string_lossy())).process_group(0);
+        c
+    };
+    #[cfg(not(unix))]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(path);
+        c
+    };
+    let mut child = cmd
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .process_group(0)
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("无法启动脚本：{e}"))?;

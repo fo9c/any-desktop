@@ -1,0 +1,142 @@
+import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useOnPageActivate } from "../../lib/pageActive";
+
+export interface SelfInfo {
+  device_id: string;
+  name: string;
+  os: string;
+  fingerprint: string;
+  port: number;
+  discovery_ok: boolean;
+  save_dir: string;
+}
+
+export interface LanConfig {
+  enabled: boolean;
+  device_name: string;
+  auto_accept_trusted: boolean;
+  save_dir: string | null;
+}
+
+export interface PeerView {
+  device_id: string;
+  name: string;
+  os: string;
+  ip: string;
+  port: number;
+  fingerprint: string;
+  trusted: boolean;
+  online: boolean;
+  last_seen_ts: number;
+  paired_ts: number | null;
+}
+
+export interface PairRequestView {
+  request_id: string;
+  device_id: string;
+  name: string;
+  os: string;
+  ip: string;
+  fingerprint: string;
+  code: string;
+  created_ts: number;
+}
+
+export interface TransferView {
+  id: string;
+  direction: "send" | "receive";
+  kind: "file" | "text";
+  peer_id: string;
+  peer_name: string;
+  name: string;
+  text: string | null;
+  path: string | null;
+  size: number;
+  transferred: number;
+  status: "pending" | "transferring" | "done" | "rejected" | "failed";
+  error: string | null;
+  ts: number;
+}
+
+export interface LanStateView {
+  self_info: SelfInfo;
+  config: LanConfig;
+  peers: PeerView[];
+  pending_pairs: PairRequestView[];
+  transfers: TransferView[];
+}
+
+export const lanApi = {
+  state: () => invoke<LanStateView>("lan_state"),
+  updateConfig: (config: LanConfig) =>
+    invoke<LanStateView>("lan_update_config", {
+      enabled: config.enabled,
+      deviceName: config.device_name,
+      autoAcceptTrusted: config.auto_accept_trusted,
+      saveDir: config.save_dir,
+    }),
+  probeAddr: (addr: string) => invoke<PeerView>("lan_probe_addr", { addr }),
+  pairRequest: (peerId: string) => invoke<string>("lan_pair_request", { peerId }),
+  pairRespond: (requestId: string, accept: boolean) => invoke<void>("lan_pair_respond", { requestId, accept }),
+  unpair: (deviceId: string) => invoke<void>("lan_unpair", { deviceId }),
+  sendText: (peerId: string, text: string) => invoke<TransferView>("lan_send_text", { peerId, text }),
+  sendFiles: (peerId: string, paths: string[]) => invoke<TransferView[]>("lan_send_files", { peerId, paths }),
+  respondTransfer: (transferId: string, accept: boolean) => invoke<void>("lan_respond_transfer", { transferId, accept }),
+  openFile: (transferId: string) => invoke<void>("lan_open_transfer_file", { transferId }),
+  revealFile: (transferId: string) => invoke<void>("lan_reveal_transfer_file", { transferId }),
+  clearTransfers: () => invoke<void>("lan_clear_transfers"),
+};
+
+export function useLanState() {
+  const [state, setState] = useState<LanStateView | null>(null);
+
+  const refresh = useCallback(() => {
+    lanApi
+      .state()
+      .then(setState)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    let alive = true;
+    const offs: (() => void)[] = [];
+    const bind = (event: string, fn: () => void) => {
+      listen(event, fn)
+        .then((off) => {
+          if (alive) offs.push(off);
+          else off();
+        })
+        .catch(() => {});
+    };
+    bind("lan-peers-changed", refresh);
+    bind("lan-pair-request", refresh);
+    bind("lan-transfers-cleared", refresh);
+    listen<TransferView>("lan-transfer-updated", (e) => {
+      if (!alive) return;
+      const item = e.payload;
+      setState((prev) => {
+        if (!prev) return prev;
+        const idx = prev.transfers.findIndex((t) => t.id === item.id);
+        const next = idx >= 0 ? prev.transfers.map((t, i) => (i === idx ? item : t)) : [item, ...prev.transfers];
+        return { ...prev, transfers: next };
+      });
+    })
+      .then((off) => {
+        if (alive) offs.push(off);
+        else off();
+      })
+      .catch(() => {});
+
+    return () => {
+      alive = false;
+      offs.forEach((f) => f());
+    };
+  }, [refresh]);
+
+  useOnPageActivate(refresh);
+
+  return { state, setState, refresh };
+}

@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
+#[cfg(unix)]
+use tokio::net::UnixStream;
 use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
@@ -274,10 +276,20 @@ pub fn clash_verge_yaml(home: &Path) -> PathBuf {
 pub async fn ctl_get(ctl: &Ctl, path: &str) -> Result<Vec<u8>, String> {
     let fut = async {
         let (req, mut stream): (String, Box<dyn AsyncReadWrite>) = match ctl {
-            Ctl::Unix(p) => (
-                format!("GET {path} HTTP/1.0\r\nHost: clash\r\n\r\n"),
-                Box::new(UnixStream::connect(p).await.map_err(|e| e.to_string())?),
-            ),
+            Ctl::Unix(p) => {
+                #[cfg(unix)]
+                {
+                    (
+                        format!("GET {path} HTTP/1.0\r\nHost: clash\r\n\r\n"),
+                        Box::new(UnixStream::connect(p).await.map_err(|e| e.to_string())?),
+                    )
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = p;
+                    return Err("当前系统不支持 Unix Socket".into());
+                }
+            }
             Ctl::Tcp { addr, secret } => {
                 let auth = secret.as_ref().filter(|s| !s.is_empty()).map(|s| format!("Authorization: Bearer {s}\r\n")).unwrap_or_default();
                 (

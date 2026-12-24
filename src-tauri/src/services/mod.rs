@@ -10,6 +10,7 @@ pub mod collector_mac;
 pub mod douyin;
 pub mod data_admin;
 pub mod http;
+pub mod lan;
 pub mod license;
 pub mod modules;
 pub mod monitor;

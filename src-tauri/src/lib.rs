@@ -3,7 +3,7 @@ mod services;
 use std::sync::Mutex;
 
 use services::storage::{self, Db, Paths};
-use services::{accounts, ask, bili, cache_protocol, collector, data_admin, douyin, license, modules, monitor, netwatch, retention, scripts, subs, ledger, youtube, ytdlp};
+use services::{accounts, ask, bili, cache_protocol, collector, data_admin, douyin, lan, license, modules, monitor, netwatch, retention, scripts, subs, ledger, youtube, ytdlp};
 use tauri::{
     image::Image,
     menu::{MenuBuilder, MenuItemBuilder},
@@ -72,6 +72,7 @@ pub fn run() {
         .manage(bili::Locks::default())
         .manage(douyin::Locks::default())
         .manage(youtube::Locks::default())
+        .manage(lan::LanState::default())
         // 界面读本地缓存文件（只放行 cache/），回包在主线程，见 cache_protocol.rs
         .register_asynchronous_uri_scheme_protocol(cache_protocol::SCHEME, cache_protocol::handle)
         .invoke_handler(tauri::generate_handler![
@@ -179,11 +180,24 @@ pub fn run() {
             ledger::ledger_file_add_text,
             ledger::ledger_file_open,
             ledger::ledger_file_delete,
+            lan::lan_state,
+            lan::lan_update_config,
+            lan::lan_probe_addr,
+            lan::lan_pair_request,
+            lan::lan_pair_respond,
+            lan::lan_unpair,
+            lan::lan_send_text,
+            lan::lan_send_files,
+            lan::lan_respond_transfer,
+            lan::lan_open_transfer_file,
+            lan::lan_reveal_transfer_file,
+            lan::lan_clear_transfers,
         ])
         .setup(|app| {
             init_data(app.handle())?;
             monitor::reconcile(app.handle());
             netwatch::start(app.handle());
+            lan::start(app.handle());
 
             // 主窗口毛玻璃（Sidebar 材质）
             #[cfg(target_os = "macos")]
