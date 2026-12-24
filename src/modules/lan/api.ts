@@ -56,6 +56,7 @@ export interface TransferView {
   path: string | null;
   size: number;
   transferred: number;
+  speed_bps?: number | null;
   status: "pending" | "transferring" | "done" | "rejected" | "failed";
   error: string | null;
   ts: number;
@@ -84,6 +85,8 @@ export const lanApi = {
   unpair: (deviceId: string) => invoke<void>("lan_unpair", { deviceId }),
   sendText: (peerId: string, text: string) => invoke<TransferView>("lan_send_text", { peerId, text }),
   sendFiles: (peerId: string, paths: string[]) => invoke<TransferView[]>("lan_send_files", { peerId, paths }),
+  sendBytes: (peerId: string, fileName: string, dataB64: string) =>
+    invoke<TransferView>("lan_send_bytes", { peerId, fileName, dataB64 }),
   respondTransfer: (transferId: string, accept: boolean) => invoke<void>("lan_respond_transfer", { transferId, accept }),
   openFile: (transferId: string) => invoke<void>("lan_open_transfer_file", { transferId }),
   revealFile: (transferId: string) => invoke<void>("lan_reveal_transfer_file", { transferId }),

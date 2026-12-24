@@ -23,12 +23,43 @@ import {
   X,
 } from "lucide-react";
 import { Button, PageTitle } from "../../ui";
+import { usePageActive } from "../../lib/pageActive";
 import { formatBytes } from "../../services";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, useLanState, type PeerView, type TransferView } from "./api";
 import "./lan.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
+const IS_MAC = /Mac/i.test(navigator.platform);
+const PASTE_KEY = IS_MAC ? "⌘V" : "Ctrl+V";
+
+function formatSpeed(bps?: number | null): string {
+  if (!bps || bps <= 0) return "";
+  return `${formatBytes(bps)}/s`;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunk = 0x8000;
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function imageExt(mime: string): string {
+  if (mime.includes("jpeg") || mime.includes("jpg")) return "jpg";
+  if (mime.includes("webp")) return "webp";
+  if (mime.includes("gif")) return "gif";
+  return "png";
+}
+
+function pasteFilename(file: File): string {
+  if (file.name && file.name !== "image.png" && file.name !== "blob") return file.name;
+  const d = new Date();
+  const stamp = `${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}${String(d.getSeconds()).padStart(2, "0")}`;
+  return `截图-${stamp}.${imageExt(file.type)}`;
+}
 
 function shortTime(ts: number): string {
   const d = new Date(ts);
@@ -36,6 +67,7 @@ function shortTime(ts: number): string {
 }
 
 export default function LanView({ module }: { module: ModuleDef }) {
+  const active = usePageActive();
   const { state, setState, refresh } = useLanState();
   const [selectedId, setSelectedId] = useState<string>("");
   const [text, setText] = useState("");
@@ -54,13 +86,57 @@ export default function LanView({ module }: { module: ModuleDef }) {
   const selectedPeer = useMemo(() => peers.find((p) => p.device_id === selectedId) ?? null, [peers, selectedId]);
   const myIp = state?.self_info.local_ips?.[0] ?? "";
 
+  // 自动选中最佳目标设备（在线已信任 > 在线 > 已信任 > 第一台），打开即可直接发送
   useEffect(() => {
     if (!state) return;
     if (!selectedId || !state.peers.some((p) => p.device_id === selectedId)) {
-      const preferred = state.peers.find((p) => p.online && p.trusted) ?? state.peers.find((p) => p.online);
+      const preferred =
+        state.peers.find((p) => p.online && p.trusted) ??
+        state.peers.find((p) => p.online) ??
+        state.peers.find((p) => p.trusted) ??
+        state.peers[0];
       setSelectedId(preferred?.device_id ?? "");
     }
   }, [state, selectedId]);
+
+  // 页面激活时支持全局 ⌘V / Ctrl+V：粘贴截图/文件立即发出；未聚焦输入框时粘贴文字也直接发出
+  useEffect(() => {
+    if (!active) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const dt = e.clipboardData;
+      if (!dt) return;
+      const items = [...dt.items];
+      const files = items
+        .filter((it) => it.kind === "file")
+        .map((it) => it.getAsFile())
+        .filter((f): f is File => !!f);
+
+      if (files.length > 0) {
+        e.preventDefault();
+        if (!selectedId) {
+          flash("err", "还没有已连接的设备，请先连接一次");
+          return;
+        }
+        void sendPastedFiles(files);
+        return;
+      }
+
+      const tag = (document.activeElement?.tagName ?? "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const pastedText = dt.getData("text/plain").trim();
+      if (!pastedText) return;
+      e.preventDefault();
+      if (!selectedId) {
+        flash("err", "还没有已连接的设备，请先连接一次");
+        return;
+      }
+      setNotice(null);
+      void lanApi.sendText(selectedId, pastedText).catch((err) => flash("err", `发送失败：${err}`));
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, selectedId]);
 
   const streamItems = useMemo(() => {
     const all = state?.transfers ?? [];
@@ -230,6 +306,22 @@ export default function LanView({ module }: { module: ModuleDef }) {
       await lanApi.sendFiles(selectedId, paths);
     } catch (err) {
       flash("err", `发送失败：${err}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendPastedFiles(files: File[]) {
+    if (!selectedId) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      for (const file of files) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        await lanApi.sendBytes(selectedId, pasteFilename(file), bytesToBase64(buf));
+      }
+    } catch (err) {
+      flash("err", `粘贴发送失败：${err}`);
     } finally {
       setBusy(false);
     }
@@ -518,8 +610,7 @@ export default function LanView({ module }: { module: ModuleDef }) {
                 <span>{notice.text}</span>
               ) : selectedPeer ? (
                 <>
-                  <span className={`lan-dot ${selectedPeer.online ? "ok" : ""}`} />
-                  <span style={{ color: "var(--text)", fontWeight: 500 }}>{selectedPeer.name}</span>
+                  <span>拖入文件 · {PASTE_KEY} 粘贴截图或文字即发</span>
                   {selectedPeer.trusted && (
                     <span className="lan-badge">
                       <ShieldCheck size={11} />
@@ -528,7 +619,7 @@ export default function LanView({ module }: { module: ModuleDef }) {
                   )}
                 </>
               ) : (
-                <span>选择一台设备开始互传</span>
+                <span>等待发现设备，或点右上角 IP 连接</span>
               )}
             </div>
             {hasDoneHistory && (
@@ -548,10 +639,10 @@ export default function LanView({ module }: { module: ModuleDef }) {
                 </div>
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-                    {selectedPeer ? `把文件拖到这里，或点此发给「${selectedPeer.name}」` : "连接设备后，把文件或文字直接丢进来"}
+                    {selectedPeer ? `上传文件，或直接 ${PASTE_KEY} 粘贴截图即发` : "连接设备后，上传或粘贴即可直接发送"}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
-                    支持多文件流式直传与 SHA-256 校验，下方可一键发送文字和剪贴板
+                    支持拖入多文件、截完图直接 {PASTE_KEY} 发出、以及下方发送文字与剪贴板
                   </div>
                 </div>
               </button>
@@ -671,7 +762,7 @@ function TransferBubble({
             <div className="lan-file-sub">
               {formatBytes(item.size)}
               {item.status === "transferring"
-                ? ` · ${pct}%`
+                ? ` · ${pct}%${item.speed_bps ? ` · ${formatSpeed(item.speed_bps)}` : ""}`
                 : item.status === "pending"
                   ? item.direction === "receive"
                     ? " · 等待确认"
@@ -680,7 +771,7 @@ function TransferBubble({
                     ? " · 已拒绝"
                     : item.status === "failed"
                       ? ` · ${item.error || "失败"}`
-                      : " · 已送达"}
+                      : ` · 已送达${item.speed_bps ? ` · ${formatSpeed(item.speed_bps)}` : ""}`}
             </div>
           </div>
           <div className="lan-file-actions">

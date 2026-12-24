@@ -48,7 +48,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and publish Tauri release
+      - name: Build and upload draft Tauri release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,7 +58,30 @@ jobs:
           tagName: v__VERSION__
           releaseName: "Any v__VERSION__"
           releaseBody: "macOS 与 Windows 安装包（支持应用内自动更新）。"
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           args: ${{ matrix.args }}
+
+  finalize-release:
+    needs: publish-tauri
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Publish dual-platform release and prune old releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          echo "Publishing ${TAG} (macOS + Windows ready)..."
+          gh release edit "${TAG}" --draft=false --latest
+
+          # 只保留最近 2 个正式版本，清理更早版本的构建副产物（保留 Git Tag）
+          OLD_TAGS=$(gh release list --limit 20 --json tagName,isDraft --jq '[.[] | select(.isDraft == false) | .tagName][2:] | .[]')
+          for old in $OLD_TAGS; do
+            echo "Pruning old release ${old}..."
+            gh release delete "${old}" --yes || true
+          done

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -32,7 +33,7 @@ const PEER_STALE_MS: i64 = 15_000;
 const PAIR_TIMEOUT: Duration = Duration::from_secs(60);
 const OFFER_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_HEADER_BYTES: usize = 64 * 1024;
-const CHUNK_SIZE: usize = 64 * 1024;
+const CHUNK_SIZE: usize = 512 * 1024;
 const MAX_TRANSFERS: usize = 100;
 
 fn current_os() -> &'static str {
@@ -308,6 +309,7 @@ pub struct TransferView {
     pub path: Option<String>,
     pub size: u64,
     pub transferred: u64,
+    pub speed_bps: Option<u64>,
     pub status: String,    // "pending" | "transferring" | "done" | "rejected" | "failed"
     pub error: Option<String>,
     pub ts: i64,
@@ -863,7 +865,8 @@ async fn run_discovery<R: Runtime>(app: AppHandle<R>, lan: LanState, tcp_port: u
 // ---------- 服务端连接处理 ----------
 
 async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream: TcpStream, addr: SocketAddr) -> Result<(), String> {
-    let mut reader = BufReader::new(stream);
+    let _ = stream.set_nodelay(true);
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
     let hdr: WireHeader = read_json_line(&mut reader).await?;
     let peer_ip = addr.ip().to_string();
 
@@ -990,6 +993,7 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 path: None,
                 size: hdr.text.len() as u64,
                 transferred: 0,
+                speed_bps: None,
                 status: if is_trusted && auto_accept { "done".into() } else { "pending".into() },
                 error: None,
                 ts: now_ms(),
@@ -1043,6 +1047,7 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 path: None,
                 size: hdr.size,
                 transferred: 0,
+                speed_bps: None,
                 status: if is_trusted && auto_accept { "transferring".into() } else { "pending".into() },
                 error: None,
                 ts: now_ms(),
@@ -1096,6 +1101,7 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
 
             let mut remaining = hdr.size;
             let mut received = 0u64;
+            let started = std::time::Instant::now();
             let mut hasher = Sha256::new();
             let mut buf = vec![0u8; CHUNK_SIZE];
             let stream_res: Result<(), String> = async {
@@ -1112,7 +1118,11 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                     hasher.update(&buf[..n]);
                     remaining -= n as u64;
                     received += n as u64;
+                    let elapsed = started.elapsed().as_secs_f64();
                     item.transferred = received;
+                    if elapsed > 0.01 {
+                        item.speed_bps = Some((received as f64 / elapsed) as u64);
+                    }
                     upsert_transfer(&app, &lan, item.clone(), false);
                 }
                 out.flush().await.map_err(|e| format!("刷盘失败：{e}"))?;
@@ -1148,8 +1158,12 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
                 return Ok(());
             }
 
+            let total_secs = started.elapsed().as_secs_f64();
             item.status = "done".into();
             item.transferred = hdr.size;
+            if total_secs > 0.001 && hdr.size > 0 {
+                item.speed_bps = Some((hdr.size as f64 / total_secs) as u64);
+            }
             item.path = Some(dest.to_string_lossy().into_owned());
             item.name = dest.file_name().and_then(|s| s.to_str()).unwrap_or(&clean_name).to_string();
             upsert_transfer(&app, &lan, item, true);
@@ -1388,6 +1402,7 @@ pub async fn lan_send_text(app: AppHandle, lan: State<'_, LanState>, peer_id: St
         path: None,
         size: text.len() as u64,
         transferred: 0,
+        speed_bps: None,
         status: "transferring".into(),
         error: None,
         ts: now_ms(),
@@ -1462,6 +1477,149 @@ pub async fn lan_send_files(app: AppHandle, lan: State<'_, LanState>, peer_id: S
     Ok(results)
 }
 
+#[tauri::command]
+pub async fn lan_send_bytes(
+    app: AppHandle,
+    lan: State<'_, LanState>,
+    peer_id: String,
+    file_name: String,
+    data_b64: String,
+) -> Result<TransferView, String> {
+    let bytes = B64.decode(data_b64.trim()).map_err(|_| "粘贴内容解码失败".to_string())?;
+    if bytes.is_empty() {
+        return Err("粘贴内容为空".into());
+    }
+    send_one_bytes(&app, &lan, &peer_id, &file_name, bytes).await
+}
+
+async fn send_one_bytes<R: Runtime>(
+    app: &AppHandle<R>,
+    lan: &LanState,
+    peer_id: &str,
+    raw_name: &str,
+    bytes: Vec<u8>,
+) -> Result<TransferView, String> {
+    let (ip, port, peer_name, _pk, _trusted) = peer_endpoint(lan, peer_id)?;
+    let (id, self_name, self_port) = {
+        let inner = lan.0.lock().unwrap();
+        (inner.identity.clone().ok_or("本机身份未就绪")?, inner.config.device_name.clone(), inner.port)
+    };
+    let file_name = sanitize_filename(raw_name);
+    let size = bytes.len() as u64;
+    let sha256 = sha256_hex(&bytes);
+    let tid = random_hex(8);
+    let key = id.signing_key()?;
+    let sig = sign_message(&key, &format!("file:{}:{tid}:{file_name}:{size}:{sha256}", id.device_id));
+    let mut item = TransferView {
+        id: tid.clone(),
+        direction: "send".into(),
+        kind: "file".into(),
+        peer_id: peer_id.to_string(),
+        peer_name,
+        name: file_name.clone(),
+        text: None,
+        path: None,
+        size,
+        transferred: 0,
+        speed_bps: None,
+        status: "pending".into(),
+        error: None,
+        ts: now_ms(),
+    };
+    upsert_transfer(app, lan, item.clone(), true);
+
+    let stream = match tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(format!("{ip}:{port}"))).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            item.status = "failed".into();
+            item.error = Some(format!("连接失败：{e}"));
+            upsert_transfer(app, lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+        Err(_) => {
+            item.status = "failed".into();
+            item.error = Some("连接超时".into());
+            upsert_transfer(app, lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+    };
+    let _ = stream.set_nodelay(true);
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
+    let hdr = WireHeader {
+        op: "file_offer".into(),
+        device_id: id.device_id,
+        name: self_name,
+        os: current_os().into(),
+        port: self_port,
+        pubkey: id.pubkey_hex,
+        transfer_id: tid,
+        file_name,
+        size,
+        sha256,
+        sig,
+        ..empty_header()
+    };
+    write_json_line(reader.get_mut(), &hdr).await?;
+    let reply: WireReply = tokio::time::timeout(OFFER_TIMEOUT + Duration::from_secs(5), read_json_line(&mut reader))
+        .await
+        .map_err(|_| "等待对方接收超时".to_string())??;
+    if !reply.ok || !reply.accepted {
+        item.status = "rejected".into();
+        item.error = Some(if reply.message.is_empty() { "对方拒绝接收".into() } else { reply.message });
+        upsert_transfer(app, lan, item.clone(), true);
+        return Ok(item);
+    }
+
+    item.status = "transferring".into();
+    upsert_transfer(app, lan, item.clone(), true);
+    let started = std::time::Instant::now();
+    let mut sent = 0u64;
+    for chunk in bytes.chunks(CHUNK_SIZE) {
+        if let Err(e) = reader.get_mut().write_all(chunk).await {
+            item.status = "failed".into();
+            item.error = Some(format!("发送失败：{e}"));
+            upsert_transfer(app, lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+        sent += chunk.len() as u64;
+        let elapsed = started.elapsed().as_secs_f64();
+        item.transferred = sent;
+        if elapsed > 0.01 {
+            item.speed_bps = Some((sent as f64 / elapsed) as u64);
+        }
+        upsert_transfer(app, lan, item.clone(), false);
+    }
+    if let Err(e) = reader.get_mut().flush().await {
+        item.status = "failed".into();
+        item.error = Some(format!("刷新缓冲失败：{e}"));
+        upsert_transfer(app, lan, item.clone(), true);
+        return Err(item.error.unwrap());
+    }
+
+    let ack: WireReply = match tokio::time::timeout(Duration::from_secs(30), read_json_line(&mut reader)).await {
+        Ok(Ok(r)) => r,
+        _ => {
+            item.status = "failed".into();
+            item.error = Some("未收到对方完成确认".into());
+            upsert_transfer(app, lan, item.clone(), true);
+            return Err(item.error.unwrap());
+        }
+    };
+    let total_secs = started.elapsed().as_secs_f64();
+    if ack.ok {
+        item.status = "done".into();
+        item.transferred = size;
+        if total_secs > 0.001 && size > 0 {
+            item.speed_bps = Some((size as f64 / total_secs) as u64);
+        }
+    } else {
+        item.status = "failed".into();
+        item.error = Some(if ack.message.is_empty() { "对方保存失败".into() } else { ack.message });
+    }
+    upsert_transfer(app, lan, item.clone(), true);
+    Ok(item)
+}
+
 async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: &str, path: &Path) -> Result<TransferView, String> {
     let (ip, port, peer_name, _pk, _trusted) = peer_endpoint(lan, peer_id)?;
     let (id, self_name, self_port) = {
@@ -1484,6 +1642,7 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
         path: Some(path.to_string_lossy().into_owned()),
         size,
         transferred: 0,
+        speed_bps: None,
         status: "pending".into(),
         error: None,
         ts: now_ms(),
@@ -1505,7 +1664,8 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
             return Err(item.error.unwrap());
         }
     };
-    let mut reader = BufReader::new(stream);
+    let _ = stream.set_nodelay(true);
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
     let hdr = WireHeader {
         op: "file_offer".into(),
         device_id: id.device_id,
@@ -1537,6 +1697,7 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
     let mut file = File::open(path).await.map_err(|e| format!("无法打开文件：{e}"))?;
     let mut buf = vec![0u8; CHUNK_SIZE];
     let mut sent = 0u64;
+    let started = std::time::Instant::now();
     let send_res: Result<(), String> = async {
         loop {
             let n = file.read(&mut buf).await.map_err(|e| format!("读取失败：{e}"))?;
@@ -1545,7 +1706,11 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
             }
             reader.get_mut().write_all(&buf[..n]).await.map_err(|e| format!("发送失败：{e}"))?;
             sent += n as u64;
+            let elapsed = started.elapsed().as_secs_f64();
             item.transferred = sent;
+            if elapsed > 0.01 {
+                item.speed_bps = Some((sent as f64 / elapsed) as u64);
+            }
             upsert_transfer(app, lan, item.clone(), false);
         }
         reader.get_mut().flush().await.map_err(|e| format!("刷新发送缓冲失败：{e}"))?;
@@ -1569,9 +1734,13 @@ async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: 
             return Err(item.error.unwrap());
         }
     };
+    let total_secs = started.elapsed().as_secs_f64();
     if ack.ok {
         item.status = "done".into();
         item.transferred = size;
+        if total_secs > 0.001 && size > 0 {
+            item.speed_bps = Some((size as f64 / total_secs) as u64);
+        }
     } else {
         item.status = "failed".into();
         item.error = Some(if ack.message.is_empty() { "对方保存失败".into() } else { ack.message });
@@ -1701,5 +1870,49 @@ mod tests {
         assert!(!is_lan_ipv4(Ipv4Addr::new(198, 18, 0, 1)));
         assert!(!is_lan_ipv4(Ipv4Addr::new(127, 0, 0, 1)));
         assert!(!is_lan_ipv4(Ipv4Addr::new(169, 254, 1, 1)));
+    }
+
+    #[tokio::test]
+    async fn loopback_stream_throughput_512k_chunks() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let total_bytes: usize = 32 * 1024 * 1024;
+        let payload = vec![0x5Au8; CHUNK_SIZE];
+        let expected_hash = {
+            let mut h = Sha256::new();
+            for _ in 0..(total_bytes / CHUNK_SIZE) {
+                h.update(&payload);
+            }
+            hex_encode(&h.finalize())
+        };
+
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let _ = stream.set_nodelay(true);
+            let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
+            let mut buf = vec![0u8; CHUNK_SIZE];
+            let mut rem = total_bytes;
+            let mut h = Sha256::new();
+            while rem > 0 {
+                let n = reader.read(&mut buf[..rem.min(CHUNK_SIZE)]).await.unwrap();
+                assert!(n > 0);
+                h.update(&buf[..n]);
+                rem -= n;
+            }
+            hex_encode(&h.finalize())
+        });
+
+        let started = std::time::Instant::now();
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let _ = client.set_nodelay(true);
+        for _ in 0..(total_bytes / CHUNK_SIZE) {
+            client.write_all(&payload).await.unwrap();
+        }
+        client.flush().await.unwrap();
+        let actual_hash = server.await.unwrap();
+        let secs = started.elapsed().as_secs_f64();
+        let mb_s = (total_bytes as f64 / (1024.0 * 1024.0)) / secs;
+        assert_eq!(actual_hash, expected_hash);
+        println!("LAN_LOOPBACK_THROUGHPUT={mb_s:.1} MB/s ({total_bytes} bytes in {:.3}s)", secs);
     }
 }

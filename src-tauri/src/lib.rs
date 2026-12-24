@@ -188,6 +188,7 @@ pub fn run() {
             lan::lan_unpair,
             lan::lan_send_text,
             lan::lan_send_files,
+            lan::lan_send_bytes,
             lan::lan_respond_transfer,
             lan::lan_open_transfer_file,
             lan::lan_reveal_transfer_file,
