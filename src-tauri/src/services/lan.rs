@@ -1735,40 +1735,8 @@ async fn probe_endpoint_hello<R: Runtime>(
     Ok(peer_id)
 }
 
-/// 扫描当前 /24 局域网段内的 45822 端口，用于路由器拦截 UDP 广播或设备更换 DHCP IP 后自动找回。
-async fn sweep_local_subnet<R: Runtime>(app: &AppHandle<R>, lan: &LanState) -> usize {
-    let Some(my_ip_str) = primary_local_ip() else { return 0 };
-    let Ok(my_ip) = my_ip_str.parse::<Ipv4Addr>() else { return 0 };
-    if !is_lan_ipv4(my_ip) {
-        return 0;
-    }
-    let [a, b, c, my_d] = my_ip.octets();
-    let sem = Arc::new(tokio::sync::Semaphore::new(32));
-    let mut handles = Vec::with_capacity(253);
-    for d in 1u8..=254u8 {
-        if d == my_d {
-            continue;
-        }
-        let target = format!("{a}.{b}.{c}.{d}:{PREFERRED_TCP_PORT}");
-        let app_c = app.clone();
-        let lan_c = lan.clone();
-        let sem_c = sem.clone();
-        handles.push(tauri::async_runtime::spawn(async move {
-            let Ok(_permit) = sem_c.acquire_owned().await else { return false };
-            probe_endpoint_hello(&app_c, &lan_c, &target, Duration::from_millis(380)).await.is_ok()
-        }));
-    }
-    let mut found = 0usize;
-    for h in handles {
-        if matches!(h.await, Ok(true)) {
-            found += 1;
-        }
-    }
-    found
-}
-
-/// 主动探测指定或全部已记住设备的历史 IP，必要时补扫当前子网。
-async fn probe_trusted_devices<R: Runtime>(app: &AppHandle<R>, lan: &LanState, only_peer_id: Option<&str>, allow_subnet_sweep: bool) -> usize {
+/// 仅向已记住的受信任设备历史 IP 发起定向握手，不扫描局域网其他主机（低开销且避免安全软件误报）。
+async fn probe_trusted_devices<R: Runtime>(app: &AppHandle<R>, lan: &LanState, only_peer_id: Option<&str>) -> usize {
     let targets: Vec<(String, Vec<String>, u16)> = {
         let inner = lan.0.lock().unwrap();
         if !inner.config.enabled {
@@ -1790,11 +1758,7 @@ async fn probe_trusted_devices<R: Runtime>(app: &AppHandle<R>, lan: &LanState, o
     };
 
     if targets.is_empty() {
-        return if allow_subnet_sweep && only_peer_id.is_none() {
-            sweep_local_subnet(app, lan).await
-        } else {
-            0
-        };
+        return 0;
     }
 
     let mut handles = Vec::new();
@@ -1808,16 +1772,8 @@ async fn probe_trusted_devices<R: Runtime>(app: &AppHandle<R>, lan: &LanState, o
             }));
         }
     }
-    let mut online_ids = std::collections::HashSet::new();
     for h in handles {
-        if let Ok(Some(pid)) = h.await {
-            online_ids.insert(pid);
-        }
-    }
-
-    let any_missing = targets.iter().any(|(pid, _, _)| !online_ids.contains(pid));
-    if any_missing && allow_subnet_sweep {
-        sweep_local_subnet(app, lan).await;
+        let _ = h.await;
     }
 
     let now = now_ms();
@@ -1834,10 +1790,9 @@ async fn probe_trusted_devices<R: Runtime>(app: &AppHandle<R>, lan: &LanState, o
         .count()
 }
 
-/// 后台自动重连：每 8 秒向已记住设备发起低开销心跳/重连；若仍有设备离线则每 60 秒自动补扫一次同网段。
+/// 后台轻量化自动重连：仅当存在离线已记住设备时，每 15 秒定向探测其历史 IP；全员在线时零额外探测。
 async fn run_auto_reconnect<R: Runtime>(app: AppHandle<R>, lan: LanState) {
-    tokio::time::sleep(Duration::from_millis(1200)).await;
-    let mut last_sweep_ms: i64 = 0;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
     loop {
         let now = now_ms();
         let has_offline_trusted = {
@@ -1846,26 +1801,22 @@ async fn run_auto_reconnect<R: Runtime>(app: AppHandle<R>, lan: LanState) {
                 && inner.trusted.values().any(|t| now - t.last_seen_ts > PEER_STALE_MS / 2)
         };
         if has_offline_trusted {
-            let allow_sweep = now - last_sweep_ms >= 60_000;
-            if allow_sweep {
-                last_sweep_ms = now;
-            }
-            let _ = probe_trusted_devices(&app, &lan, None, allow_sweep).await;
+            let _ = probe_trusted_devices(&app, &lan, None).await;
         }
-        tokio::time::sleep(Duration::from_secs(8)).await;
+        tokio::time::sleep(Duration::from_secs(15)).await;
     }
 }
 
 #[tauri::command]
 pub async fn lan_reconnect_all(app: AppHandle, lan: State<'_, LanState>) -> Result<usize, String> {
-    let count = probe_trusted_devices(&app, &lan, None, true).await;
+    let count = probe_trusted_devices(&app, &lan, None).await;
     emit_peers(&app);
     Ok(count)
 }
 
 #[tauri::command]
 pub async fn lan_reconnect_peer(app: AppHandle, lan: State<'_, LanState>, device_id: String) -> Result<bool, String> {
-    let count = probe_trusted_devices(&app, &lan, Some(&device_id), true).await;
+    let count = probe_trusted_devices(&app, &lan, Some(&device_id)).await;
     emit_peers(&app);
     Ok(count > 0)
 }

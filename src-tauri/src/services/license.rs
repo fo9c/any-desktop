@@ -167,19 +167,51 @@ fn read_platform_uuid() -> Result<String, String> {
 
 #[cfg(target_os = "windows")]
 fn read_windows_machine_guid() -> Result<String, String> {
-    let out = std::process::Command::new("reg")
-        .args(["query", r"HKLM\SOFTWARE\Microsoft\Cryptography", "/v", "MachineGuid"])
-        .output()
-        .map_err(|_| "无法读取本机 ID".to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    for line in text.lines() {
-        if line.contains("MachineGuid") {
-            if let Some(val) = line.split_whitespace().last() {
-                return Ok(val.trim().to_string());
-            }
-        }
+    use std::ffi::c_void;
+
+    const HKEY_LOCAL_MACHINE: *mut c_void = 0x8000_0002usize as *mut c_void;
+    const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(
+            hkey: *mut c_void,
+            lp_sub_key: *const u16,
+            lp_value: *const u16,
+            dw_flags: u32,
+            pdw_type: *mut u32,
+            pv_data: *mut c_void,
+            pcb_data: *mut u32,
+        ) -> i32;
     }
-    Err("无法读取本机 ID".into())
+
+    let subkey: Vec<u16> = "SOFTWARE\\Microsoft\\Cryptography\0".encode_utf16().collect();
+    let value: Vec<u16> = "MachineGuid\0".encode_utf16().collect();
+    let mut buf = [0u16; 128];
+    let mut cb = (buf.len() * std::mem::size_of::<u16>()) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr() as *mut c_void,
+            &mut cb,
+        )
+    };
+    if status != 0 {
+        return Err("无法读取本机 ID".into());
+    }
+    let len = (cb as usize / 2).min(buf.len());
+    let slice = &buf[..len];
+    let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+    let s = String::from_utf16_lossy(&slice[..end]).trim().to_string();
+    if s.is_empty() {
+        Err("无法读取本机 ID".into())
+    } else {
+        Ok(s)
+    }
 }
 
 #[cfg(target_os = "windows")]

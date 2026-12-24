@@ -136,50 +136,143 @@ pub fn read_clipboard_image(dir: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
+#[cfg(target_os = "windows")]
+mod win_clip {
+    use std::ffi::{c_void, OsString};
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::PathBuf;
+    use std::ptr::null_mut;
+
+    const CF_HDROP: u32 = 15;
+    const GMEM_MOVEABLE: u32 = 0x0002;
+    const GMEM_ZEROINIT: u32 = 0x0040;
+
+    #[repr(C)]
+    struct DropFiles {
+        p_files: u32,
+        pt_x: i32,
+        pt_y: i32,
+        f_nc: i32,
+        f_wide: i32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hwnd: *mut c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn EmptyClipboard() -> i32;
+        fn GetClipboardData(u_format: u32) -> *mut c_void;
+        fn SetClipboardData(u_format: u32, h_mem: *mut c_void) -> *mut c_void;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalAlloc(u_flags: u32, dw_bytes: usize) -> *mut c_void;
+        fn GlobalLock(h_mem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(h_mem: *mut c_void) -> i32;
+        fn GlobalFree(h_mem: *mut c_void) -> *mut c_void;
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn DragQueryFileW(h_drop: *mut c_void, i_file: u32, lpsz_file: *mut u16, cch: u32) -> u32;
+    }
+
+    /// 使用原生 Win32 CF_HDROP 写入剪贴板文件列表（零 PowerShell 子进程、毫秒级完成）。
+    pub fn copy_files(paths: &[PathBuf]) -> Result<(), String> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut wide: Vec<u16> = Vec::new();
+        for p in paths {
+            wide.extend(p.as_os_str().encode_wide());
+            wide.push(0);
+        }
+        wide.push(0);
+
+        let header_size = std::mem::size_of::<DropFiles>();
+        let total_bytes = header_size + wide.len() * std::mem::size_of::<u16>();
+
+        unsafe {
+            let hmem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total_bytes);
+            if hmem.is_null() {
+                return Err("分配剪贴板内存失败".into());
+            }
+            let ptr = GlobalLock(hmem);
+            if ptr.is_null() {
+                GlobalFree(hmem);
+                return Err("锁定剪贴板内存失败".into());
+            }
+            std::ptr::write(
+                ptr as *mut DropFiles,
+                DropFiles {
+                    p_files: header_size as u32,
+                    pt_x: 0,
+                    pt_y: 0,
+                    f_nc: 0,
+                    f_wide: 1,
+                },
+            );
+            let dst = (ptr as *mut u8).add(header_size) as *mut u16;
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+            GlobalUnlock(hmem);
+
+            if OpenClipboard(null_mut()) == 0 {
+                GlobalFree(hmem);
+                return Err("无法打开剪贴板".into());
+            }
+            EmptyClipboard();
+            let res = SetClipboardData(CF_HDROP, hmem);
+            CloseClipboard();
+            if res.is_null() {
+                GlobalFree(hmem);
+                return Err("写入剪贴板文件失败".into());
+            }
+            Ok(())
+        }
+    }
+
+    /// 使用原生 Win32 CF_HDROP 读取剪贴板文件列表（零 PowerShell 子进程）。
+    pub fn read_files() -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        unsafe {
+            if OpenClipboard(null_mut()) == 0 {
+                return out;
+            }
+            let hdrop = GetClipboardData(CF_HDROP);
+            if !hdrop.is_null() {
+                let count = DragQueryFileW(hdrop, u32::MAX, null_mut(), 0);
+                for i in 0..count.min(64) {
+                    let len = DragQueryFileW(hdrop, i, null_mut(), 0);
+                    if len == 0 {
+                        continue;
+                    }
+                    let mut buf = vec![0u16; len as usize + 1];
+                    let copied = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), len + 1);
+                    if copied > 0 {
+                        let p = PathBuf::from(OsString::from_wide(&buf[..copied as usize]));
+                        if p.is_file() {
+                            out.push(p);
+                        }
+                    }
+                }
+            }
+            CloseClipboard();
+        }
+        out
+    }
+}
+
 /// 跨平台把文件（及单个图片）复制到系统剪贴板。
 #[cfg(target_os = "windows")]
 pub fn copy_files_win(paths: &[PathBuf]) -> Result<(), String> {
-    if paths.is_empty() {
-        return Ok(());
-    }
-    let quoted: Vec<String> = paths
-        .iter()
-        .map(|p| format!("'{}'", p.to_string_lossy().replace('\'', "''")))
-        .collect();
-    let script = format!("Set-Clipboard -Path @({})", quoted.join(", "));
-    let status = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
-        .status()
-        .map_err(|e| format!("复制文件失败：{e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("复制文件到剪贴板失败".into())
-    }
+    win_clip::copy_files(paths)
 }
 
 /// 读取 Windows 剪贴板中复制的文件列表（CF_HDROP）。
 #[cfg(target_os = "windows")]
 pub fn read_clipboard_files_win() -> Vec<PathBuf> {
-    let out = std::process::Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-Command",
-            "Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }",
-        ])
-        .output();
-    let Ok(out) = out else { return Vec::new() };
-    if !out.status.success() {
-        return Vec::new();
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(|l| PathBuf::from(l.trim()))
-        .filter(|p| p.is_file())
-        .collect()
+    win_clip::read_files()
 }
 
 /// 跨平台封面 3×3 取色（macOS 用系统 CoreGraphics，其他平台用纯 Rust image）。
