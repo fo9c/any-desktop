@@ -1,0 +1,813 @@
+/* 局域网互联：对齐 Any 全局设计令牌（tokens.css），显式像素间距与 color-mix 透明态。 */
+
+.lan-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--page-header) var(--page-gutter) 28px;
+}
+
+.lan-shell {
+  width: 100%;
+  max-width: var(--page-max);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ---------- 顶栏 ---------- */
+.lan-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
+}
+
+.lan-self {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: 9999px;
+  background: var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.lan-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-3);
+}
+.lan-dot.ok {
+  background: var(--ok);
+}
+
+.lan-self-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.lan-self-name:hover {
+  opacity: 0.72;
+}
+
+.lan-self-input {
+  width: 120px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.lan-ip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: var(--fill-search);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-ip-pill:hover {
+  background: var(--fill-selected);
+  color: var(--text);
+}
+.lan-ip-pill.ok {
+  color: var(--ok);
+}
+
+.lan-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lan-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-pill-btn:hover {
+  background: var(--fill-selected);
+}
+.lan-pill-btn.on {
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+.lan-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-icon-btn:hover {
+  background: var(--fill-selected);
+  color: var(--text);
+}
+.lan-icon-btn.on {
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+/* ---------- 展开面板（IP 连接 / 偏好） ---------- */
+.lan-drawer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+.lan-drawer-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text);
+}
+.lan-drawer-input::placeholder {
+  color: var(--text-3);
+}
+
+.lan-prefs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  background: var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  font-size: 12px;
+}
+
+.lan-prefs-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.lan-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.lan-switch {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 9999px;
+  background: var(--fill-selected);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.lan-switch.on {
+  background: var(--ok);
+}
+.lan-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.lan-switch.on::after {
+  transform: translateX(13px);
+}
+
+.lan-pref-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  transition: color var(--dur-fast) var(--ease);
+}
+.lan-pref-link:hover {
+  color: var(--text);
+}
+
+.lan-prefs-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--text-3);
+}
+
+/* ---------- 配对来电横幅 ---------- */
+.lan-pair-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-sub));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.lan-pair-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lan-pair-code {
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 设备卡片行 ---------- */
+.lan-peers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.lan-peer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 224px;
+  max-width: 280px;
+  height: 64px;
+  padding: 0 14px;
+  border-radius: var(--radius-card);
+  background: var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.lan-peer:hover {
+  background: color-mix(in srgb, var(--text) 4%, var(--bg-sub));
+}
+.lan-peer.selected {
+  background: color-mix(in srgb, var(--accent) 11%, var(--bg-sub));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.lan-avatar {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--fill-search);
+  color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-peer.selected .lan-avatar {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.lan-avatar-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-3);
+  box-shadow: 0 0 0 2px var(--bg-sub);
+}
+.lan-avatar-dot.ok {
+  background: var(--ok);
+}
+
+.lan-peer-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lan-peer-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--text);
+}
+.lan-peer-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-peer-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-peer-rm {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-peer:hover .lan-peer-rm {
+  opacity: 1;
+}
+.lan-peer-rm:hover {
+  background: var(--fill-selected);
+  color: var(--fail);
+}
+
+.lan-peer-pair {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.lan-peer-pair:hover {
+  opacity: 0.88;
+}
+.lan-peer-pair:disabled {
+  opacity: 0.45;
+}
+
+.lan-peer-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 18px;
+  border-radius: var(--radius-card);
+  border: 1px dashed var(--line);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.lan-peer-add:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: var(--fill-search);
+  color: var(--text);
+}
+
+/* ---------- 互传主画布 ---------- */
+.lan-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  overflow: hidden;
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.lan-stage.drag {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.lan-drag-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.lan-drag-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.lan-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 44px;
+  padding: 0 20px;
+  border-bottom: 0.5px solid var(--line);
+  flex: none;
+}
+
+.lan-stage-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.lan-stage-title.ok {
+  color: var(--ok);
+}
+.lan-stage-title.err {
+  color: var(--fail);
+}
+
+.lan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.lan-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--text-3);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-clear-btn:hover {
+  background: var(--fill-search);
+  color: var(--text);
+}
+
+/* ---------- 气泡 / 文件流 ---------- */
+.lan-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: none;
+}
+.lan-feed::-webkit-scrollbar {
+  display: none;
+}
+
+.lan-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 32px 40px;
+  border-radius: 16px;
+  border: 1px dashed var(--line);
+  text-align: center;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.lan-empty:hover {
+  background: var(--fill-search);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.lan-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--fill-search);
+  color: var(--text-2);
+}
+
+.lan-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.lan-row.mine {
+  align-items: flex-end;
+}
+
+.lan-bubble {
+  max-width: min(72%, 520px);
+  padding: 10px 14px;
+  border-radius: 16px;
+  border-bottom-left-radius: 5px;
+  background: color-mix(in srgb, var(--text) 7%, var(--bg));
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.lan-row.mine .lan-bubble {
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 5px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.lan-file-card {
+  position: relative;
+  width: 340px;
+  max-width: 85%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lan-row.mine .lan-file-card {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.lan-file-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--fill-search);
+  color: var(--text-2);
+}
+.lan-row.mine .lan-file-icon {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.lan-file-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lan-file-name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-file-sub {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.lan-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.lan-mini-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: var(--fill-search);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.lan-mini-btn:hover {
+  background: var(--fill-selected);
+}
+.lan-mini-btn.primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+.lan-mini-btn.primary:hover {
+  opacity: 0.9;
+}
+.lan-mini-btn.icon {
+  width: 26px;
+  padding: 0;
+  color: var(--text-2);
+}
+
+.lan-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--fill-search);
+}
+.lan-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 140ms var(--ease);
+}
+
+.lan-row-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.lan-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-row:hover .lan-copy-btn,
+.lan-copy-btn.done {
+  opacity: 1;
+}
+.lan-copy-btn:hover {
+  color: var(--text);
+}
+.lan-copy-btn.done {
+  color: var(--ok);
+}
+
+/* ---------- 底部输入停靠栏 ---------- */
+.lan-composer-wrap {
+  padding: 12px 16px 14px;
+  border-top: 0.5px solid var(--line);
+  flex: none;
+}
+
+.lan-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.lan-composer:focus-within {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 48%, transparent);
+}
+
+.lan-composer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 120px;
+  padding: 6px 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text);
+}
+.lan-composer-input::placeholder {
+  color: var(--text-3);
+}
+
+.lan-tool-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.lan-tool-btn:hover:not(:disabled) {
+  background: var(--fill-search);
+  color: var(--text);
+}
+.lan-tool-btn:disabled {
+  opacity: 0.35;
+}
+
+.lan-send-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: #ffffff;
+  transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.lan-send-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+.lan-send-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.lan-send-btn:disabled {
+  opacity: 0.3;
+}

@@ -83,13 +83,39 @@ fn pairing_code(pk_a: &str, pk_b: &str, challenge: &str) -> String {
     format!("{n:06}")
 }
 
+fn is_lan_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+}
+
 fn primary_local_ip() -> Option<String> {
-    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.connect("8.8.8.8:80").ok()?;
-    match sock.local_addr().ok()?.ip() {
-        std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip.to_string()),
-        _ => None,
+    // macOS：直接读物理网卡（en0/en1…），完全避开 Clash TUN 的 198.18.x.x 虚拟地址
+    #[cfg(target_os = "macos")]
+    for iface in ["en0", "en1", "en2", "en3", "en4", "en5"] {
+        if let Ok(out) = std::process::Command::new("/usr/sbin/ipconfig").args(["getifaddr", iface]).output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if let Ok(ip) = s.parse::<Ipv4Addr>() {
+                    if is_lan_ipv4(ip) {
+                        return Some(ip.to_string());
+                    }
+                }
+            }
+        }
     }
+    // Windows 与兜底：先探测常见私有网段路由，再试公网，过滤掉 198.18.x.x 等虚拟地址
+    for target in ["192.168.0.1:80", "192.168.1.1:80", "10.0.0.1:80", "172.16.0.1:80", "8.8.8.8:80"] {
+        let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") else { continue };
+        if sock.connect(target).is_err() {
+            continue;
+        }
+        if let Ok(SocketAddr::V4(v4)) = sock.local_addr() {
+            if is_lan_ipv4(*v4.ip()) {
+                return Some(v4.ip().to_string());
+            }
+        }
+    }
+    None
 }
 
 fn default_device_name() -> String {
@@ -1665,5 +1691,15 @@ mod tests {
         assert_eq!(parse_probe_addr("192.168.1.10").unwrap(), format!("192.168.1.10:{PREFERRED_TCP_PORT}"));
         assert_eq!(parse_probe_addr("100.64.0.2:49000").unwrap(), "100.64.0.2:49000");
         assert!(parse_probe_addr("   ").is_err());
+    }
+
+    #[test]
+    fn lan_ipv4_filters_fake_ip_and_loopback() {
+        assert!(is_lan_ipv4(Ipv4Addr::new(192, 168, 0, 102)));
+        assert!(is_lan_ipv4(Ipv4Addr::new(10, 0, 0, 8)));
+        assert!(is_lan_ipv4(Ipv4Addr::new(172, 16, 1, 5)));
+        assert!(!is_lan_ipv4(Ipv4Addr::new(198, 18, 0, 1)));
+        assert!(!is_lan_ipv4(Ipv4Addr::new(127, 0, 0, 1)));
+        assert!(!is_lan_ipv4(Ipv4Addr::new(169, 254, 1, 1)));
     }
 }
