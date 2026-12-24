@@ -13,11 +13,11 @@ use image::{DynamicImage, GenericImageView, ImageFormat};
 #[derive(Debug)]
 pub struct ConvertInfo {
     pub src_format: String,
-    pub src_w: u32,
-    pub src_h: u32,
-    pub frames: u32,
-    pub w: u32,
-    pub h: u32,
+    pub src_w: usize,
+    pub src_h: usize,
+    pub frames: usize,
+    pub w: usize,
+    pub h: usize,
     pub had_gps: bool,
 }
 
@@ -48,15 +48,15 @@ fn resize_if_needed(img: DynamicImage, max_side: u32) -> DynamicImage {
 }
 
 /// Annie 附件：把图片缩放到最大边并编成 JPEG（跨平台）。
-pub fn image_to_jpeg(path: &Path, max_side: u32, quality: u8) -> Result<(Vec<u8>, u32, u32), String> {
+pub fn image_to_jpeg(path: &Path, max_side: usize, quality: u8) -> Result<(Vec<u8>, usize, usize), String> {
     let img = image::open(path).map_err(|_| "读不出这张图片".to_string())?;
-    let resized = resize_if_needed(img, max_side);
+    let resized = resize_if_needed(img, max_side as u32);
     let (w, h) = resized.dimensions();
     let rgb = resized.to_rgb8();
     let mut out = Cursor::new(Vec::new());
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100));
     enc.encode_image(&rgb).map_err(|e| format!("图片压缩失败：{e}"))?;
-    Ok((out.into_inner(), w, h))
+    Ok((out.into_inner(), w as usize, h as usize))
 }
 
 /// 图片格式转换（跨平台支持 jpg / png / webp）。
@@ -91,11 +91,11 @@ pub fn convert_image(input: &Path, out: &Path, format: &str, quality: u8, max_si
 
     Ok(ConvertInfo {
         src_format: format_label(input, guessed),
-        src_w,
-        src_h,
+        src_w: src_w as usize,
+        src_h: src_h as usize,
         frames: 1,
-        w,
-        h,
+        w: w as usize,
+        h: h as usize,
         had_gps: false,
     })
 }
