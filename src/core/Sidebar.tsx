@@ -68,7 +68,7 @@ function NavRow({
   );
 }
 
-const groupOrder: ModuleGroup[] = ["data", "tools", "script", "server"];
+const groupOrder: ModuleGroup[] = ["data", "tools", "connect", "script", "server"];
 
 /** 搜索别名：页面名之外常被想到的叫法（中英文、功能词），只用来筛选侧栏 */
 const ALIASES: Record<string, string> = {
@@ -78,6 +78,7 @@ const ALIASES: Record<string, string> = {
   collector: "下载 x twitter 推特 b站 bilibili 抖音 youtube 视频 图片 caijigongju cj cjgj",
   image: "图片 抠图 去背景 透明 gif 识字 识别 文字 ocr 截图 提取 格式 压缩 转换 尺寸 heic webp png jpg exif tupiangongju tupian tp tpgj koutu kt shizi wzsb zhuanhuan",
   fx: "汇率 货币 美元 外币 换算 exchange huilvjisuan huilv hl hljs",
+  lan: "互联 互传 局域网 跨端 传文件 传图 剪贴板 localsend airdrop ip hulian huchuan hl hc",
   license: "激活码 授权 签名 license shouquanqianfa sq sqqf",
   netwatch: "网络 测速 延迟 代理 ip wangluo wl",
   settings: "设置 偏好 数据 卸载 setting shezhi sz",

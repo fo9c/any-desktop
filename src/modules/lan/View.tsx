@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -81,6 +81,39 @@ export default function LanView({ module }: { module: ModuleDef }) {
   const [dragOver, setDragOver] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const feedEndRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // 输入框随内容自动增高（单行严格 32px，与左右 32px 图标按钮完全居中对齐）
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "32px";
+    const next = Math.min(120, Math.max(32, el.scrollHeight));
+    el.style.height = `${next}px`;
+  }, [text]);
+
+  // 点击浮层外面或按 Esc 关闭 IP 连接 / 偏好浮层
+  useEffect(() => {
+    if (!probeOpen && !settingsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (headRef.current?.contains(e.target as Node)) return;
+      setProbeOpen(false);
+      setSettingsOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setProbeOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [probeOpen, settingsOpen]);
 
   const peers = state?.peers ?? [];
   const selectedPeer = useMemo(() => peers.find((p) => p.device_id === selectedId) ?? null, [peers, selectedId]);
@@ -342,8 +375,8 @@ export default function LanView({ module }: { module: ModuleDef }) {
   return (
     <div className="lan-page">
       <div className="lan-shell">
-        {/* 顶栏 */}
-        <div className="lan-head">
+        {/* 顶栏（浮层挂在顶栏内，展开/收起绝不推动下方内容） */}
+        <div ref={headRef} className="lan-head">
           <PageTitle>{module.title}</PageTitle>
 
           <div className="lan-self">
@@ -413,64 +446,60 @@ export default function LanView({ module }: { module: ModuleDef }) {
               <Settings2 size={13} />
             </button>
           </div>
-        </div>
 
-        {/* 展开：IP 直连并自动配对 */}
-        <AnimatePresence initial={false}>
-          {probeOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-              style={{ overflow: "hidden" }}
-            >
-              <div className="lan-drawer">
+          {/* 浮层：IP 直连并自动配对 */}
+          <AnimatePresence>
+            {probeOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: 0.15, ease: [0.2, 0, 0, 1] }}
+                className="lan-popover lan-drawer"
+              >
                 <Link2 size={14} style={{ color: "var(--text-2)", flex: "none" }} />
                 <input
                   autoFocus
                   value={probeAddr}
                   onChange={(e) => setProbeAddr(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void connectAndPair()}
-                  placeholder="输入对方局域网 IP（如 192.168.0.101），回车直连并自动发起配对"
+                  placeholder="输入对方 IP（如 192.168.0.101），回车直连并配对"
                   spellCheck={false}
                   className="lan-drawer-input"
                 />
                 <Button variant="primary" disabled={busy || !probeAddr.trim()} onClick={() => void connectAndPair()}>
                   连接并配对
                 </Button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-        {/* 展开：轻量偏好 */}
-        <AnimatePresence initial={false}>
-          {settingsOpen && state && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-              style={{ overflow: "hidden" }}
-            >
-              <div className="lan-prefs">
-                <div className="lan-prefs-left">
-                  <button
-                    type="button"
-                    onClick={() => void saveConfig({ auto_accept_trusted: !state.config.auto_accept_trusted })}
-                    className="lan-toggle-btn"
-                  >
-                    <span className={`lan-switch ${state.config.auto_accept_trusted ? "on" : ""}`} />
-                    <span>已信任设备自动接收</span>
-                  </button>
-                  <button type="button" onClick={() => void chooseSaveDir()} className="lan-pref-link">
-                    <FolderOpen size={13} />
-                    <span>保存到：{state.self_info.save_dir}</span>
-                  </button>
-                </div>
-                <div className="lan-prefs-right">
-                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
+          {/* 浮层：轻量偏好 */}
+          <AnimatePresence>
+            {settingsOpen && state && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: 0.15, ease: [0.2, 0, 0, 1] }}
+                className="lan-popover lan-prefs"
+              >
+                <button
+                  type="button"
+                  onClick={() => void saveConfig({ auto_accept_trusted: !state.config.auto_accept_trusted })}
+                  className="lan-toggle-btn"
+                >
+                  <span>已信任设备自动接收文件与截图</span>
+                  <span className={`lan-switch ${state.config.auto_accept_trusted ? "on" : ""}`} />
+                </button>
+                <div className="lan-pref-divider" />
+                <button type="button" onClick={() => void chooseSaveDir()} className="lan-pref-link" title={state.self_info.save_dir}>
+                  <FolderOpen size={13} style={{ flex: "none" }} />
+                  <span className="lan-pref-path">保存位置：{state.self_info.save_dir}</span>
+                </button>
+                <div className="lan-pref-divider" />
+                <div className="lan-pref-row">
+                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-3)" }}>
                     端口 {state.self_info.port} · 指纹 {state.self_info.fingerprint}
                   </span>
                   <button
@@ -481,10 +510,10 @@ export default function LanView({ module }: { module: ModuleDef }) {
                     {state.config.enabled ? "暂停互联" : "恢复互联"}
                   </button>
                 </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         {/* 来电式配对确认横幅 */}
         <AnimatePresence initial={false}>
@@ -677,6 +706,7 @@ export default function LanView({ module }: { module: ModuleDef }) {
                 <Paperclip size={16} />
               </button>
               <textarea
+                ref={inputRef}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {

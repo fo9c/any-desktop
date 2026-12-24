@@ -13,6 +13,7 @@ pub enum Group {
     Data,
     Script,
     Tools,
+    Connect,
     Server,
 }
 

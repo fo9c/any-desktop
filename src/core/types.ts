@@ -2,7 +2,7 @@
 
 export type Status = "ok" | "warn" | "fail" | "running";
 
-export type ModuleGroup = "data" | "script" | "tools" | "server";
+export type ModuleGroup = "data" | "script" | "tools" | "connect" | "server";
 export type ModuleKind = "metric" | "script" | "monitor" | "custom";
 
 export type ModuleSource =
@@ -39,9 +39,10 @@ export interface LogLine {
 }
 
 export const groupTitles: Record<ModuleGroup, string> = {
-  // 按用途分（用户 2026-12-18 确认）：资产 = 订阅和账号，工具 = 点了才用的小工具，监控 = 常驻测量
+  // 按用途分（用户 2026-12-18 确认）：资产 = 订阅和账号，工具 = 点了才用的小工具，设备 = 跨端互联，监控 = 常驻测量
   data: "资产",
   script: "脚本",
   tools: "工具",
+  connect: "设备",
   server: "监控",
 };

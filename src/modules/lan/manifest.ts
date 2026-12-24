@@ -4,7 +4,7 @@ const manifest: ModuleDef = {
   id: "lan",
   title: "互联",
   icon: "Radio",
-  group: "tools",
+  group: "connect",
   kind: "custom",
   builtin: true,
 };

@@ -20,6 +20,8 @@
 
 /* ---------- 顶栏 ---------- */
 .lan-head {
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -142,15 +144,32 @@
   box-shadow: none;
 }
 
-/* ---------- 展开面板（IP 连接 / 偏好） ---------- */
+/* ---------- 浮层面板（IP 连接 / 偏好）：绝对定位，绝不挤动下方布局 ---------- */
+.lan-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 30;
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.16), 0 0 0 0.5px var(--line);
+}
+@media (prefers-color-scheme: dark) {
+  .lan-popover {
+    background: color-mix(in srgb, #2c2c2e 94%, transparent);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  }
+}
+
 .lan-drawer {
+  width: 420px;
+  max-width: calc(100vw - 300px);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
-  border-radius: var(--radius-card);
-  background: var(--bg-sub);
-  box-shadow: inset 0 0 0 0.5px var(--line);
+  padding: 10px 12px 10px 14px;
 }
 
 .lan-drawer-input {
@@ -168,37 +187,43 @@
 }
 
 .lan-prefs {
+  width: 340px;
+  max-width: calc(100vw - 300px);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 12px 16px;
-  border-radius: var(--radius-card);
-  background: var(--bg-sub);
-  box-shadow: inset 0 0 0 0.5px var(--line);
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
   font-size: 12px;
 }
 
-.lan-prefs-left {
+.lan-pref-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 26px;
+}
+
+.lan-pref-divider {
+  height: 0.5px;
+  background: var(--line);
 }
 
 .lan-toggle-btn {
-  display: inline-flex;
+  width: 100%;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 12px;
   color: var(--text);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .lan-switch {
   position: relative;
   width: 30px;
   height: 17px;
+  flex: none;
   border-radius: 9999px;
   background: var(--fill-selected);
   transition: background-color var(--dur-fast) var(--ease);
@@ -226,18 +251,17 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   color: var(--text-2);
   transition: color var(--dur-fast) var(--ease);
 }
 .lan-pref-link:hover {
   color: var(--text);
 }
-
-.lan-prefs-right {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--text-3);
+.lan-pref-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- 配对来电横幅 ---------- */
@@ -579,19 +603,28 @@
   padding: 10px 14px;
   border-radius: 16px;
   border-bottom-left-radius: 5px;
-  background: color-mix(in srgb, var(--text) 7%, var(--bg));
+  background: #ffffff;
   color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07), inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
   font-size: 13.5px;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
 }
+@media (prefers-color-scheme: dark) {
+  .lan-bubble {
+    background: #3e3e42;
+    color: #f5f5f7;
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  }
+}
 .lan-row.mine .lan-bubble {
   border-bottom-left-radius: 16px;
   border-bottom-right-radius: 5px;
   background: var(--accent);
   color: #ffffff;
+  box-shadow: none;
 }
 
 .lan-file-card {
@@ -601,15 +634,21 @@
   padding: 12px 14px;
   border-radius: 14px;
   overflow: hidden;
-  background: var(--bg);
-  box-shadow: inset 0 0 0 0.5px var(--line);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07), inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
   display: flex;
   align-items: center;
   gap: 12px;
 }
+@media (prefers-color-scheme: dark) {
+  .lan-file-card {
+    background: #3e3e42;
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  }
+}
 .lan-row.mine .lan-file-card {
-  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 36%, transparent);
 }
 
 .lan-file-icon {
@@ -755,14 +794,19 @@
 }
 
 .lan-composer-input {
+  display: block;
+  box-sizing: border-box;
   flex: 1;
   min-width: 0;
+  height: 32px;
   min-height: 32px;
   max-height: 120px;
-  padding: 6px 4px;
+  margin: 0;
+  padding: 6px 6px;
   border: 0;
   outline: 0;
   resize: none;
+  overflow-y: auto;
   background: transparent;
   font: inherit;
   font-size: 13px;
