@@ -1,6 +1,6 @@
 // 订阅提醒：顶部「续费地平线」+ 按分组的卡片。特殊摆放页面（用户 2026-11-21 指定），只守外框（DESIGN.md §7）。
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PageTitle, Squircle } from "../../ui";
+import { PageTitle, Squircle, SyncBadge } from "../../ui";
 import type { ModuleDef } from "../../core/types";
 import { useOnPageActivate, usePageActive } from "../../lib/pageActive";
 import Horizon from "./Horizon";
@@ -74,7 +74,10 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
     <div className="px-gutter pb-page-bottom pt-page-header">
       <div className="flex max-w-page flex-col gap-page-title">
         <div className="sb-head">
-          <PageTitle>{module.title}</PageTitle>
+          <div className="flex items-center gap-3">
+            <PageTitle>{module.title}</PageTitle>
+            <SyncBadge />
+          </div>
           <div className="flex gap-2">
             <button type="button" className="sb-btn" onClick={() => setManageOpen(true)}>
               <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">

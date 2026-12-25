@@ -1352,3 +1352,205 @@
   color: var(--text);
 }
 
+/* ---------- 应用内大图预览灯箱 ---------- */
+.lan-lb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 32px 84px;
+  background: rgba(14, 14, 16, 0.8);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+}
+
+.lan-lb-close {
+  position: fixed;
+  top: 20px;
+  right: 22px;
+  z-index: 92;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.9);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+html.is-win .lan-lb-close {
+  top: 52px;
+  right: 20px;
+}
+.lan-lb-close:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.lan-lb-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: 100%;
+  user-select: none;
+}
+
+.lan-lb-img {
+  max-width: calc(100vw - 96px);
+  max-height: calc(100vh - 160px);
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  transition: transform 110ms var(--ease);
+  user-select: none;
+}
+
+.lan-lb-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 92;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 48px);
+  height: 42px;
+  padding: 0 12px 0 16px;
+  border-radius: 9999px;
+  background: rgba(34, 34, 38, 0.86);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.lan-lb-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 240px;
+}
+
+.lan-lb-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-lb-size {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lan-lb-divider {
+  width: 0.5px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  flex: none;
+}
+
+.lan-lb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.lan-lb-pct {
+  min-width: 42px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.85);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.lan-lb-pct:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.lan-lb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.9);
+  transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.lan-lb-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.lan-lb-btn.icon {
+  width: 28px;
+  padding: 0;
+}
+.lan-lb-btn.primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+.lan-lb-btn.primary:hover {
+  opacity: 0.9;
+}
+.lan-lb-btn.ok {
+  background: var(--ok);
+  color: #ffffff;
+}
+
+/* ---------- 深色模式专项校准（互联 / 传输 / 同步） ---------- */
+@media (prefers-color-scheme: dark) {
+  .lan-hub-card,
+  .lan-hub-connect,
+  .lan-sync-card,
+  .lan-stage {
+    background: #252528;
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.11);
+  }
+  .lan-peer {
+    background: #252528;
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.11);
+  }
+  .lan-peer:hover {
+    background: #2e2e32;
+  }
+  .lan-peer.selected {
+    background: color-mix(in srgb, var(--accent) 16%, #252528);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .lan-pill-btn,
+  .lan-icon-btn,
+  .lan-self {
+    background: #2a2a2e;
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  }
+  .lan-pill-btn:hover,
+  .lan-icon-btn:hover {
+    background: #36363b;
+  }
+  .lan-composer {
+    background: #1c1c1e;
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.13);
+  }
+  .lan-mini-btn {
+    background: rgba(255, 255, 255, 0.11);
+    color: #f5f5f7;
+  }
+  .lan-mini-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+}
+

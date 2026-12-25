@@ -11,6 +11,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, MotionConfig, animate, motion } from "motion/react";
 import { AlertCircle, ArrowDown, ArrowUp, Globe, Plus, RotateCcw, RotateCw, Sparkles } from "lucide-react";
 import { Button, Squircle } from "../../ui";
+import { isWindows } from "../../lib/platform";
 import { useOnPageActivate, usePageActive } from "../../lib/pageActive";
 import { onPendingAsk, takePendingAsk } from "../../lib/pendingAsk";
 import { motionTokens } from "../../lib/motion";
@@ -70,6 +71,10 @@ const glass = {
   background: "var(--glass-tint)",
   backdropFilter: "blur(24px) saturate(180%)",
   WebkitBackdropFilter: "blur(24px) saturate(180%)",
+} as const;
+const winBarStyle = {
+  background: "var(--win-sidebar-bg)",
+  boxShadow: "0 8px 28px rgba(0,0,0,0.08), inset 0 0 0 1px var(--line)",
 } as const;
 // 卡片自己的阴影永远不变（带 backdrop-filter 的元素做 box-shadow 过渡，WebKit 会重绘闪）；聚焦效果是另外两层只过渡 opacity 的层（见 FocusLayers）
 const barShadow = "shadow-[0_8px_32px_rgba(0,0,0,0.08)]";
@@ -719,7 +724,9 @@ export default function QuickAskView({ module: _module }: { module: ModuleDef })
                 >
                   <PlusMenu open={menu} onPick={pickFiles} filesOn={filesOn} onToggleFiles={() => setFilesOn((v) => !v)} />
                   <FocusLayers drag={drag} />
-                  <Squircle key={scheme} radius={BAR_RADIUS} rim className="px-4 py-[14px]" style={glass}>
+                  {(() => {
+                    const barBody = (
+                      <>
                     <AttachStrip atts={atts} onRemove={(id) => put(attsRef.current.filter((a) => a.id !== id))} />
                     <div className="relative">
                     {/* 占位文字是叠在输入框上的自绘层：换文案时新旧两句交叉淡化，不跳 */}
@@ -814,22 +821,48 @@ export default function QuickAskView({ module: _module }: { module: ModuleDef })
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[color-mix(in_srgb,var(--bg)_70%,transparent)] text-[15px] font-medium text-accent transition-opacity duration-[200ms] ease-standard" style={{ opacity: drag ? 1 : 0 }}>
                       松开以添加
                     </div>
-                  </Squircle>
+                      </>
+                    );
+                    return isWindows() ? (
+                      <div className="relative overflow-hidden rounded-[20px] px-4 py-[14px]" style={winBarStyle}>
+                        {barBody}
+                      </div>
+                    ) : (
+                      <Squircle key={scheme} radius={BAR_RADIUS} rim className="px-4 py-[14px]" style={glass}>
+                        {barBody}
+                      </Squircle>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className={`rounded-[20px] ${barShadow}`}>
-                  <Squircle key={scheme} radius={BAR_RADIUS} rim className="flex items-center gap-3 px-4 py-[14px]" style={glass}>
-                    <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-fill-selected text-text-2">
-                      <Sparkles size={16} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[15px] font-semibold leading-[20px] text-text">还没有配置模型服务</div>
-                      <div className="truncate text-[13px] leading-[18px] text-text-2">在设置里填写接口地址、API Key 和模型</div>
+                  {isWindows() ? (
+                    <div className="flex items-center gap-3 rounded-[20px] px-4 py-[14px]" style={winBarStyle}>
+                      <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-fill-selected text-text-2">
+                        <Sparkles size={16} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[15px] font-semibold leading-[20px] text-text">还没有配置模型服务</div>
+                        <div className="truncate text-[13px] leading-[18px] text-text-2">在设置里填写接口地址、API Key 和模型</div>
+                      </div>
+                      <Button variant="primary" onClick={() => emit("navigate", "settings")}>
+                        去设置
+                      </Button>
                     </div>
-                    <Button variant="primary" onClick={() => emit("navigate", "settings")}>
-                      去设置
-                    </Button>
-                  </Squircle>
+                  ) : (
+                    <Squircle key={scheme} radius={BAR_RADIUS} rim className="flex items-center gap-3 px-4 py-[14px]" style={glass}>
+                      <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-fill-selected text-text-2">
+                        <Sparkles size={16} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[15px] font-semibold leading-[20px] text-text">还没有配置模型服务</div>
+                        <div className="truncate text-[13px] leading-[18px] text-text-2">在设置里填写接口地址、API Key 和模型</div>
+                      </div>
+                      <Button variant="primary" onClick={() => emit("navigate", "settings")}>
+                        去设置
+                      </Button>
+                    </Squircle>
+                  )}
                 </div>
               )}
             </div>

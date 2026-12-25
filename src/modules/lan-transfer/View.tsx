@@ -28,6 +28,7 @@ import { formatBytes } from "../../services";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, useLanState, useSelectedPeerId, type PeerView, type TransferView } from "../lan/api";
 import LanToast, { type ToastMsg } from "../lan/LanToast";
+import ImageLightbox from "./ImageLightbox";
 import "../lan/lan.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
@@ -77,6 +78,7 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
   const [notice, setNotice] = useState<ToastMsg | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [previewItem, setPreviewItem] = useState<TransferView | null>(null);
   const feedEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
@@ -462,6 +464,7 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
                         .then(() => markCopied(item.id))
                         .catch((e) => flash("err", `复制图片失败：${e}`))
                     }
+                    onPreview={() => setPreviewItem(item)}
                     onOpen={() => void lanApi.openFile(item.id).catch((e) => flash("err", String(e)))}
                     onReveal={() => void lanApi.revealFile(item.id).catch((e) => flash("err", String(e)))}
                     onRespond={(accept) => void lanApi.respondTransfer(item.id, accept)}
@@ -533,6 +536,20 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
       </div>
 
       <LanToast notice={notice} onClose={() => setNotice(null)} />
+      <ImageLightbox
+        item={previewItem}
+        copied={previewItem != null && copiedKey === previewItem.id}
+        onClose={() => setPreviewItem(null)}
+        onCopyImage={() =>
+          previewItem &&
+          void lanApi
+            .copyFile(previewItem.id)
+            .then(() => markCopied(previewItem.id))
+            .catch((e) => flash("err", `复制图片失败：${e}`))
+        }
+        onOpenExternal={() => previewItem && void lanApi.openFile(previewItem.id).catch((e) => flash("err", String(e)))}
+        onReveal={() => previewItem && void lanApi.revealFile(previewItem.id).catch((e) => flash("err", String(e)))}
+      />
     </div>
   );
 }
@@ -542,6 +559,7 @@ function TransferBubble({
   copied,
   onCopy,
   onCopyImage,
+  onPreview,
   onOpen,
   onReveal,
   onRespond,
@@ -550,6 +568,7 @@ function TransferBubble({
   copied: boolean;
   onCopy: () => void;
   onCopyImage: () => void;
+  onPreview: () => void;
   onOpen: () => void;
   onReveal: () => void;
   onRespond: (accept: boolean) => void;
@@ -610,14 +629,16 @@ function TransferBubble({
                   </button>
                 </>
               )}
-              {item.status === "done" && item.path && (
+              {item.status === "done" && (item.preview_path || item.path) && (
                 <>
-                  <button type="button" onClick={onOpen} className="lan-mini-btn">
+                  <button type="button" onClick={onPreview} className="lan-mini-btn">
                     预览
                   </button>
-                  <button type="button" title="在文件夹中定位" onClick={onReveal} className="lan-mini-btn icon">
-                    <FolderOpen size={13} />
-                  </button>
+                  {item.path && (
+                    <button type="button" title="在文件夹中定位" onClick={onReveal} className="lan-mini-btn icon">
+                      <FolderOpen size={13} />
+                    </button>
+                  )}
                 </>
               )}
             </div>

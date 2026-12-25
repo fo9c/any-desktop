@@ -167,9 +167,12 @@ function devPreviewMock(): Plugin {
       if (cmd === "ledger_list") return { accounts: [], idents: [], files: {} };
       if (cmd === "subs_list") return { groups: [], subs: [], last_paid: {} };
       if (cmd === "subs_rates") return { rates: {} };
-      if (cmd === "storage_usage") return { root: "/Users/fo9c/Library/Application Support/dev.fo9c.gongjutai", total: 12000000, db: 400000, logs: 100000, config: 20000, tmp: 0, cache: 11480000 };
+      if (cmd === "storage_usage") return { root: "/Users/fo9c/Library/Application Support/dev.fo9c.gongjutai", total: 12000000, db: 1800000, logs: 650000, config: 220000, tmp: 150000, cache: 9180000 };
+      if (cmd === "ask_config_get") return { base_url: "", model: "", extra: "", mcp_servers: [], has_key: false, web_search: false, context_window: 0, context_window_auto: true };
+      if (cmd === "bili_status") return { logged_in: false };
+      if (cmd === "yt_status") return { has_cookies: false };
       if (cmd === "license_signing_status") return { available: false, reason: "未配置私钥" };
-      if (cmd === "plugin:app|version") return "0.34.0";
+      if (cmd === "plugin:app|version") return "0.36.0";
       if (cmd === "plugin:event|listen") return 0;
       if (cmd === "plugin:event|unlisten") return null;
       return null;

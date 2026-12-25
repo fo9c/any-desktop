@@ -4,6 +4,8 @@ import { isWindows } from "../lib/platform";
 import { iconByName } from "../ui/Icon";
 import { StatusDot, Squircle } from "../ui";
 import { useAllStatuses } from "../services";
+import { useLanIndicators } from "../modules/lan/syncStatus";
+import { useUpdater } from "./updaterStore";
 import { HOME_ID, useModules } from "./registry";
 import { groupTitles, type ModuleGroup, type Status } from "../core/types";
 
@@ -20,6 +22,8 @@ function NavRow({
   icon: Icon,
   highlighted,
   status,
+  badgeCount,
+  dotColor,
   onSelect,
 }: {
   id: PageId;
@@ -27,6 +31,8 @@ function NavRow({
   icon: LucideIcon;
   highlighted: boolean;
   status?: Status;
+  badgeCount?: number;
+  dotColor?: string;
   onSelect: (id: PageId) => void;
 }) {
   return (
@@ -39,11 +45,20 @@ function NavRow({
     >
       <Icon size={16} className={`shrink-0 ${highlighted ? "text-accent" : "text-text-2"}`} />
       <span className={`min-w-0 flex-1 truncate ${highlighted ? "font-medium" : ""}`}>{label}</span>
-      {status && status !== "ok" && (
+      {badgeCount && badgeCount > 0 ? (
+        <span
+          className="inline-flex h-[16px] min-w-[16px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white tabular-nums"
+          style={{ background: "var(--accent)" }}
+        >
+          {badgeCount}
+        </span>
+      ) : dotColor ? (
+        <span className="h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: dotColor }} />
+      ) : status && status !== "ok" ? (
         <span>
           <StatusDot status={status} />
         </span>
-      )}
+      ) : null}
     </button>
   );
 }
@@ -70,6 +85,9 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
   const modules = useModules();
   const home = modules.find((m) => m.id === HOME_ID);
   const statuses = useAllStatuses();
+  const lanInd = useLanIndicators();
+  const updater = useUpdater();
+  const hasUpdate = updater.state.kind === "available";
 
   const selectPage = (id: PageId) => {
     if (id !== current) onSelect(id);
@@ -159,6 +177,8 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
                   icon={iconByName(m.icon)}
                   highlighted={current === m.id}
                   status={statuses[m.id]?.status}
+                  badgeCount={m.id === "lan" ? lanInd.pendingPairs : undefined}
+                  dotColor={m.id === "lan" && lanInd.pendingPairs === 0 && lanInd.onlineTrusted > 0 ? "var(--ok)" : undefined}
                   onSelect={selectPage}
                 />
               ))}
@@ -174,6 +194,7 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
           label="设置"
           icon={Settings}
           highlighted={current === "settings"}
+          dotColor={hasUpdate ? "var(--accent)" : undefined}
           onSelect={selectPage}
         />
       </div>

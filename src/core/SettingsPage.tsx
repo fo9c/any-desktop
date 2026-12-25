@@ -3,6 +3,7 @@ import { Archive, ChevronRight, Database, Images, FileText, FolderOpen, HardDriv
 import { confirm, message, open as openDialog, save } from "@tauri-apps/plugin-dialog";
 import { Button, GroupedList, MetricCard, PageLayout, Section } from "../ui";
 import { dataApi, formatBytes, useStorageUsage } from "../services";
+import { isWindows } from "../lib/platform";
 import AccountsSection from "./AccountsSection";
 import UpdaterSection from "./UpdaterSection";
 
@@ -58,10 +59,13 @@ export default function SettingsPage() {
 
   async function uninstall() {
     const plan = await dataApi.uninstallPlan();
+    const win = isWindows();
     const list = [
       ...plan.paths,
-      `开机启动项：先关闭，再删除 ${plan.launch_agent}`,
-      `应用本身：${plan.app_bundle ?? "（开发版没有 .app）"} → 移到废纸篓`,
+      win ? "开机启动项：取消登录自启" : `开机启动项：先关闭，再删除 ${plan.launch_agent}`,
+      win
+        ? "应用本身：退出后请在系统「应用与功能」中移除"
+        : `应用本身：${plan.app_bundle ?? "（开发版没有 .app）"} → 移到废纸篓`,
     ].join("\n");
     const ok = await confirm(`将删除以下内容，然后退出：\n\n${list}${plan.dev ? "\n\n（开发版：只打印路径，不会真的删除）" : ""}`, {
       title: "卸载 Any",
@@ -74,6 +78,17 @@ export default function SettingsPage() {
     if (plan.dev) await message("开发版只在终端里打印了要删除的路径，没有删除任何文件。", { title: "卸载（开发版）" });
   }
 
+  const segments = usage
+    ? [
+        { key: "cache", label: "采集缓存", bytes: usage.cache, color: "var(--series-1)" },
+        { key: "db", label: "数据库", bytes: usage.db, color: "var(--series-6)" },
+        { key: "logs", label: "日志", bytes: usage.logs, color: "var(--series-4)" },
+        { key: "config", label: "配置", bytes: usage.config, color: "var(--series-2)" },
+        { key: "tmp", label: "临时文件", bytes: usage.tmp, color: "var(--series-3)" },
+      ]
+    : [];
+  const segTotal = segments.reduce((a, b) => a + b.bytes, 0);
+
   return (
     <PageLayout title="设置">
       <AccountsSection />
@@ -82,7 +97,44 @@ export default function SettingsPage() {
 
       <Section title="数据占用">
         <div className="flex flex-col gap-grid">
-        <MetricCard label="总计" value={usage ? formatBytes(usage.total) : "—"} size="large" description={usage?.root ?? ""} />
+          <MetricCard label="总计" value={usage ? formatBytes(usage.total) : "—"} size="large" description={usage?.root ?? ""} />
+          {usage && (
+            <div
+              className="flex flex-col rounded-card bg-bg-sub"
+              style={{ padding: "16px 20px", gap: 12, boxShadow: "inset 0 0 0 0.5px var(--line)" }}
+            >
+              <div className="flex h-[8px] w-full overflow-hidden rounded-full bg-fill-search">
+                {segTotal > 0 ? (
+                  segments
+                    .filter((s) => s.bytes > 0)
+                    .map((s) => (
+                      <div
+                        key={s.key}
+                        title={`${s.label}：${formatBytes(s.bytes)}`}
+                        style={{
+                          width: `${Math.max(1.5, (s.bytes / segTotal) * 100)}%`,
+                          background: s.color,
+                        }}
+                      />
+                    ))
+                ) : (
+                  <div className="h-full w-full bg-fill-search" />
+                )}
+              </div>
+              <div
+                className="flex flex-wrap items-center text-[11.5px] text-text-2"
+                style={{ columnGap: 16, rowGap: 6 }}
+              >
+                {segments.map((s) => (
+                  <span key={s.key} className="inline-flex items-center tabular-nums" style={{ gap: 6 }}>
+                    <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: s.color }} />
+                    <span>{s.label}</span>
+                    <span className="text-text-3">{formatBytes(s.bytes)}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           <GroupedList
             rows={[
               { icon: Images, title: "采集缓存（最近 10 条帖子的原文件）", value: usage ? formatBytes(usage.cache) : "—" },
@@ -92,15 +144,15 @@ export default function SettingsPage() {
               { icon: HardDrive, title: "临时文件", value: usage ? formatBytes(usage.tmp) : "—" },
             ]}
           />
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => dataApi.reveal()}>
-            <FolderOpen size={14} />
-            {/Mac/i.test(navigator.platform) ? "在访达中显示" : "打开数据目录"}
-          </Button>
-          <Button variant="secondary" onClick={refresh}>
-            刷新
-          </Button>
-        </div>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => dataApi.reveal()}>
+              <FolderOpen size={14} />
+              {!isWindows() && /Mac/i.test(navigator.platform) ? "在访达中显示" : "打开数据目录"}
+            </Button>
+            <Button variant="secondary" onClick={refresh}>
+              刷新
+            </Button>
+          </div>
         </div>
       </Section>
 

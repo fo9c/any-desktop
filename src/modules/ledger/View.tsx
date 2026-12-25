@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { AtSign, Mail, Plus, Smartphone } from "lucide-react";
 import { BrandMark, brandColor, brandOf } from "./brands";
-import { PageTitle } from "../../ui";
+import { PageTitle, SyncBadge } from "../../ui";
 import { useOnPageActivate, usePageActive } from "../../lib/pageActive";
 import { smoothScrollTo } from "../../lib/motion";
 import type { ModuleDef } from "../../core/types";
@@ -553,6 +553,7 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
       <div className="flex min-h-0 max-w-page flex-1 flex-col gap-page-title">
         <div className="lg-head">
           <PageTitle>{module.title}</PageTitle>
+          <SyncBadge />
           <span className="sum tabular-nums">
             {accounts.length} 个账号{todos ? <> · <b>{todos} 条提醒</b></> : null}
           </span>

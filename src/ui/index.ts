@@ -16,3 +16,4 @@ export { default as Squircle } from "./Squircle";
 export { default as Section } from "./Section";
 export { default as GroupedList, type GroupedListRow } from "./GroupedList";
 export { default as PageLayout } from "./PageLayout";
+export { default as SyncBadge } from "./SyncBadge";

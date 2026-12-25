@@ -7,6 +7,7 @@ import Sidebar, { type PageId } from "./core/Sidebar";
 import SettingsPage from "./core/SettingsPage";
 import ModulePage from "./core/ModulePage";
 import WindowControls from "./core/WindowControls";
+import { startSilentUpdateCheck } from "./core/updaterStore";
 import { HOME_ID, builtinModules, useModules } from "./core/registry";
 import { modulesApi } from "./services";
 import { HeaderCollapseProvider } from "./lib/headerCollapse";
@@ -67,9 +68,10 @@ function AppInner() {
   const [page, setPage] = useState<PageId>(HOME_ID);
   const modules = useModules();
 
-  // 把内置模块交给 Rust 注册表（调度器、托盘也从那里读）
+  // 把内置模块交给 Rust 注册表（调度器、托盘也从那里读），并启动后台静默更新检查
   useEffect(() => {
     modulesApi.syncBuiltins(builtinModules);
+    startSilentUpdateCheck();
   }, []);
 
   // 托盘小窗口可要求主窗口跳转到某页
