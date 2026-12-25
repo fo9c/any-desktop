@@ -75,10 +75,9 @@ const ALIASES: Record<string, string> = {
   fx: "汇率 货币 美元 外币 换算 exchange huilvjisuan huilv hl hljs",
   lan: "设备互联 连接 配对 ip 发现 局域网 重连 hulian shebei lianjie peidui",
   "lan-transfer": "数据传输 互传 传文件 传图 截图 剪贴板 localsend airdrop chuanshu huchuan",
-  "lan-sync": "数据同步 备份 导入 导出 加密 同步 tongbu beifen shuju",
   license: "激活码 授权 签名 license shouquanqianfa sq sqqf",
   netwatch: "网络 测速 延迟 代理 ip wangluo wl",
-  settings: "设置 偏好 数据 卸载 setting shezhi sz",
+  settings: "设置 偏好 数据 同步 备份 导入 导出 存储 更新 模型 卸载 自启 setting shezhi sz tongbu beifen",
 };
 
 export default function Sidebar({ current, onSelect }: SidebarProps) {

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Button, PageTitle } from "../../ui";
 import { formatAgo } from "../../services";
-import { navigateTo } from "../../lib/navigate";
+import { navigateTo, navigateToSettings } from "../../lib/navigate";
 import type { ModuleDef } from "../../core/types";
 import { lanApi, setSelectedPeerId, useLanState, type PeerView } from "./api";
 import LanToast, { type ToastMsg } from "./LanToast";
@@ -147,9 +147,14 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
     }
   }
 
-  function jumpWithPeer(peerId: string, pageId: "lan-transfer" | "lan-sync") {
+  function jumpToTransfer(peerId: string) {
     setSelectedPeerId(peerId);
-    navigateTo(pageId);
+    navigateTo("lan-transfer");
+  }
+
+  function jumpToSyncSettings(peerId: string) {
+    setSelectedPeerId(peerId);
+    navigateToSettings("sync");
   }
 
   return (
@@ -365,7 +370,7 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
                           <>
                             <button
                               type="button"
-                              onClick={() => jumpWithPeer(peer.device_id, "lan-transfer")}
+                              onClick={() => jumpToTransfer(peer.device_id)}
                               className="lan-pill-btn"
                               style={{ height: 28, padding: "0 11px" }}
                             >
@@ -374,12 +379,12 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
                             </button>
                             <button
                               type="button"
-                              onClick={() => jumpWithPeer(peer.device_id, "lan-sync")}
+                              onClick={() => jumpToSyncSettings(peer.device_id)}
                               className="lan-pill-btn"
                               style={{ height: 28, padding: "0 11px" }}
                             >
                               <ArrowLeftRight size={12} />
-                              <span>数据同步</span>
+                              <span>同步设置</span>
                             </button>
                           </>
                         ) : (
@@ -446,7 +451,7 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
           {/* 底层共享说明 */}
           <div className="lan-hub-foot">
             <Radio size={12} style={{ flex: "none" }} />
-            <span>本页维护的局域网安全连接作为统一底层，由「数据传输」「数据同步」及后续跨端功能共同使用。</span>
+            <span>本页维护的局域网安全连接作为统一底层，由「数据传输」、「设置 → 跨端同步」及后续跨端功能共同使用。</span>
           </div>
         </div>
       </div>

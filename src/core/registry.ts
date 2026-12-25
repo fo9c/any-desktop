@@ -22,8 +22,6 @@ import lan from "../modules/lan/manifest";
 import LanView from "../modules/lan/View";
 import lanTransfer from "../modules/lan-transfer/manifest";
 import LanTransferView from "../modules/lan-transfer/View";
-import lanSync from "../modules/lan-sync/manifest";
-import LanSyncView from "../modules/lan-sync/View";
 
 export const builtinModules: ModuleDef[] = [
   subscriptions,
@@ -33,7 +31,6 @@ export const builtinModules: ModuleDef[] = [
   fx,
   lan,
   lanTransfer,
-  lanSync,
   license,
   quickAsk,
   netwatch,
@@ -54,7 +51,6 @@ export const customViews: Record<string, ComponentType<{ module: ModuleDef }>> =
   fx: FxView,
   lan: LanView,
   "lan-transfer": LanTransferView,
-  "lan-sync": LanSyncView,
 };
 
 /** 内置模块是静态常量，不经过 Rust，避免与启动同步产生竞态。 */

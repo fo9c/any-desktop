@@ -159,8 +159,12 @@ function devPreviewMock(): Plugin {
     convertFileSrc: function (p) { return p; },
     transformCallback: function (cb) { const id = cbSeq++; cbs[id] = cb; return id; },
     unregisterCallback: function (id) { delete cbs[id]; },
-    invoke: async function (cmd) {
+    invoke: async function (cmd, args) {
       if (cmd === "lan_state") return lanState;
+      if (cmd === "lan_update_config" && args && args.config) {
+        lanState.config = { ...lanState.config, ...args.config };
+        return { ...lanState };
+      }
       if (cmd === "lan_reconnect_all") return 1;
       if (cmd === "lan_reconnect_peer") return true;
       if (cmd === "get_statuses" || cmd === "list_modules") return [];
@@ -168,12 +172,14 @@ function devPreviewMock(): Plugin {
       if (cmd === "subs_list") return { groups: [], subs: [], last_paid: {} };
       if (cmd === "subs_rates") return { rates: {} };
       if (cmd === "storage_usage") return { root: "/Users/fo9c/Library/Application Support/dev.fo9c.gongjutai", total: 12000000, db: 1800000, logs: 650000, config: 220000, tmp: 150000, cache: 9180000 };
-      if (cmd === "ai_engine_status") return { native_apple: false, runtime_ready: false, matte_ready: false, ocr_ready: false, models_dir: "C:\\Users\\fo9c\\AppData\\Roaming\\dev.fo9c.gongjutai\\models", total_bytes: 0 };
+      if (cmd === "ai_engine_status") return { native_apple: false, runtime_ready: true, matte_ready: true, ocr_ready: true, models_dir: "C:\\Users\\fo9c\\AppData\\Roaming\\dev.fo9c.gongjutai\\models", total_bytes: 82400000 };
+      if (cmd === "plugin:autostart|is_enabled") return false;
+      if (cmd === "plugin:autostart|enable" || cmd === "plugin:autostart|disable") return null;
       if (cmd === "ask_config_get") return { base_url: "", model: "", extra: "", mcp_servers: [], has_key: false, web_search: false, context_window: 0, context_window_auto: true };
-      if (cmd === "bili_status") return { logged_in: false };
-      if (cmd === "yt_status") return { has_cookies: false };
+      if (cmd === "bili_status") return { state: "none", profile: null, saved_at: null };
+      if (cmd === "yt_status") return { state: "none", browser: null, saved_at: null, browsers: [{ id: "chrome", name: "Chrome" }, { id: "edge", name: "Edge" }], version: "2026.12.10", bytes: 31400000 };
       if (cmd === "license_signing_status") return { available: false, reason: "未配置私钥" };
-      if (cmd === "plugin:app|version") return "0.36.0";
+      if (cmd === "plugin:app|version") return "0.38.0";
       if (cmd === "plugin:event|listen") return 0;
       if (cmd === "plugin:event|unlisten") return null;
       return null;

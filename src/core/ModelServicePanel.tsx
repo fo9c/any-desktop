@@ -6,7 +6,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { Disclosure } from "./AccountsSection";
 import { Button } from "../ui";
-import Squircle from "../ui/Squircle";
 import { TagChip } from "../modules/collector/Chip";
 import { useOnPageActivate } from "../lib/pageActive";
 import { motionTokens } from "../lib/motion";
@@ -161,24 +160,36 @@ export default function ModelServicePanel() {
   const configured = !!cfg && (cfg.has_key || !!cfg.base_url || !!cfg.model);
 
   return (
-    <Squircle radius={14} className="bg-bg-sub">
-      {/* 用户 2026-11-19 定：接口配置默认收起，点标题栏展开 */}
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex h-[52px] w-full items-center px-inset text-left">
-        <span className="mr-[10px] flex w-[16px] shrink-0 justify-center text-text-2">
-          <Sparkles size={16} />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-headline text-text">模型服务</span>
-        <span className="min-w-0 truncate text-body text-text-2">{cfg?.model ?? ""}</span>
-        <ChevronDown
-          size={16}
-          className="ml-[8px] shrink-0 text-text-3 transition-transform duration-mid ease-standard"
-          style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)" }}
-        />
+    <div>
+      {/* 接口配置默认收起，点整行展开 */}
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="set-row clickable" style={{ width: "calc(100% + 20px)" }}>
+        <div className="set-row-left">
+          <div className="set-icon-badge purple">
+            <Sparkles size={15} />
+          </div>
+          <div style={{ textAlign: "left", minWidth: 0, flex: 1 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className="set-row-title">模型服务</span>
+              {configured && <span className="set-status-pill ok">{cfg?.model || "已配置"}</span>}
+            </div>
+            <div className="set-row-sub">
+              为 Annie 快速问答配置 OpenAI 兼容接口、API Key 与 MCP 扩展服务器
+            </div>
+          </div>
+        </div>
+        <div className="set-row-right">
+          <span style={{ fontSize: 12, color: "var(--text-3)" }}>{open ? "收起" : configured ? "编辑" : "配置"}</span>
+          <ChevronDown
+            size={15}
+            className="shrink-0 text-text-3 transition-transform duration-mid ease-standard"
+            style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)" }}
+          />
+        </div>
       </button>
 
       <Disclosure open={open}>
-      <div className="mx-inset h-[0.5px] bg-line" />
-      <div className="flex flex-col gap-4 px-inset py-4">
+      <div className="set-subpanel">
+      <div className="flex flex-col gap-4">
         <Field label="接口地址">
           <input className={input} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" spellCheck={false} autoCapitalize="off" autoCorrect="off" />
         </Field>
@@ -334,7 +345,8 @@ export default function ModelServicePanel() {
           {err && <span className="min-w-0 select-text text-body text-fail">{err}</span>}
         </div>
       </div>
+      </div>
       </Disclosure>
-    </Squircle>
+    </div>
   );
 }
