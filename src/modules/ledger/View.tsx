@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { AtSign, Mail, Plus, Smartphone } from "lucide-react";
+import { AtSign, Check, KeyRound, Mail, Plus, Search, Smartphone, User, X } from "lucide-react";
 import { BrandMark, brandColor, brandOf } from "./brands";
 import { PageTitle, SyncBadge } from "../../ui";
 import { useOnPageActivate, usePageActive } from "../../lib/pageActive";
@@ -75,7 +75,21 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
 
   const [hover, setHover] = useState<Focus>(null);
   const [pin, setPin] = useState<Target | null>(null);
+  const [query, setQuery] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
   const focus: Focus = pin ? (pin.id != null ? { k: pin.k, id: pin.id } : null) : hover;
+
+  const quickCopy = useCallback((key: string, text: string) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedKey(key);
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopiedKey(null), 1500);
+  }, []);
+  useEffect(() => () => {
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
+  }, []);
 
   // 页面切走时收起卡片和连线（卡片挂在 body 上，不收会盖到别的页面）
   useEffect(() => {
@@ -502,7 +516,33 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
       return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
     });
 
-  const groups = groupsOf(viewAccounts);
+  const qNorm = query.trim().toLowerCase();
+  const shownAccounts = useMemo(() => {
+    if (!qNorm) return viewAccounts;
+    return viewAccounts.filter((a) => {
+      if (
+        a.name.toLowerCase().includes(qNorm) ||
+        a.username.toLowerCase().includes(qNorm) ||
+        a.url.toLowerCase().includes(qNorm) ||
+        a.group.toLowerCase().includes(qNorm) ||
+        a.note.toLowerCase().includes(qNorm) ||
+        a.todo.toLowerCase().includes(qNorm)
+      ) {
+        return true;
+      }
+      return a.links.some((id) => {
+        const ident = identById.get(id);
+        return (
+          ident &&
+          (ident.value.toLowerCase().includes(qNorm) ||
+            ident.platform.toLowerCase().includes(qNorm) ||
+            ident.note.toLowerCase().includes(qNorm))
+        );
+      });
+    });
+  }, [viewAccounts, qNorm, identById]);
+
+  const groups = groupsOf(shownAccounts);
   const todos = accounts.filter((a) => a.todo).length;
   const ordered = orderIdents(viewIdents);
 
@@ -567,13 +607,53 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
 
         <div ref={stageRef} className={`lg-stage ${focus ? "lg-focus" : ""}`} style={loaded ? undefined : { visibility: "hidden" }}>
           <div ref={leftRef} className="lg-left lg-col">
-            {groups.length === 0 && (
+            {accounts.length > 0 && (
+              <div className="lg-search">
+                <Search size={14} className="shrink-0 text-text-3" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && query) setQuery("");
+                  }}
+                  placeholder="搜索网站、账号、备注或绑定的邮箱 / 手机号…"
+                  spellCheck={false}
+                />
+                {qNorm && (
+                  <>
+                    <span className="lg-search-cnt tabular-nums">
+                      {shownAccounts.length}/{accounts.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="lg-search-clr"
+                      title="清空搜索"
+                      aria-label="清空搜索"
+                      onClick={() => setQuery("")}
+                    >
+                      <X size={12} />
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {accounts.length === 0 && (
               <div className="lg-list">
                 <div className="lg-empty">还没有记录账号。点右上角「添加账号」，记下平台、账号密码和它绑定的邮箱或手机号。</div>
               </div>
             )}
+            {accounts.length > 0 && groups.length === 0 && (
+              <div className="lg-list">
+                <div className="lg-empty" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                  <span>没有找到匹配「{query.trim()}」的账号</span>
+                  <button type="button" className="text-body font-medium text-accent" onClick={() => setQuery("")}>
+                    清空搜索
+                  </button>
+                </div>
+              </div>
+            )}
             {groups.map((g) => {
-              const list = viewAccounts.filter((a) => a.group === g);
+              const list = shownAccounts.filter((a) => a.group === g);
               return (
                 <motion.div
                   key={g || "-"}
@@ -584,8 +664,8 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
                 >
                   <div
                     className={`lg-cap tabular-nums ${g ? "lg-gcap" : ""}`}
-                    title={g && editG !== g ? "点击改名，按住拖动排序" : undefined}
-                    onPointerDown={g && editG !== g ? (e) => dragGroup(e, g) : undefined}
+                    title={g && editG !== g && !qNorm ? "点击改名，按住拖动排序" : undefined}
+                    onPointerDown={g && editG !== g && !qNorm ? (e) => dragGroup(e, g) : undefined}
                     onClick={
                       g
                         ? () => {
@@ -600,7 +680,12 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
                     <span className="n">{list.length}</span>
                   </div>
                   <div className="lg-list" data-g={g}>
-                    {list.map((a) => (
+                    {list.map((a) => {
+                      const uKey = `u:${a.id}`;
+                      const pKey = `p:${a.id}`;
+                      const hasQuick = Boolean(a.username || a.password);
+                      const rowCopied = copiedKey === uKey || copiedKey === pKey;
+                      return (
                       <motion.div
                         key={a.id}
                         layout="position"
@@ -609,7 +694,7 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
                         className={`lg-row ${focus?.k === "a" && focus.id === a.id ? "self" : ""} ${rel.acc.has(a.id) ? "rel" : ""} ${dragId === `a${a.id}` ? "lg-dragging" : ""}`}
                         onMouseEnter={() => dragId == null && enter({ k: "a", id: a.id })}
                         onMouseLeave={leave}
-                        onPointerDown={(e) => dragAccount(e, a.id)}
+                        onPointerDown={!qNorm ? (e) => dragAccount(e, a.id) : undefined}
                         onClick={(e) => !dragged.current && open({ k: "a", id: a.id, anchor: e.currentTarget })}
                       >
                         <Logo key={a.logo ? a.logo.length : 0} src={a.logo} name={a.name} size={28} radius={8} pad={4} />
@@ -619,6 +704,36 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
                         </div>
                         <div className="meta">
                           {a.todo && <span className="todo" style={{ color: todoColor(a.todo_color) }}>{a.todo}</span>}
+                          {hasQuick && (
+                            <span
+                              className={`lg-quick ${rowCopied ? "copied" : ""}`}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {a.username && (
+                                <button
+                                  type="button"
+                                  className={`lg-qbtn ${copiedKey === uKey ? "ok" : ""}`}
+                                  title={copiedKey === uKey ? "已复制账号" : "复制账号"}
+                                  aria-label="复制账号"
+                                  onClick={() => quickCopy(uKey, a.username)}
+                                >
+                                  {copiedKey === uKey ? <Check size={13} strokeWidth={2.2} /> : <User size={13} strokeWidth={1.8} />}
+                                </button>
+                              )}
+                              {a.password && (
+                                <button
+                                  type="button"
+                                  className={`lg-qbtn ${copiedKey === pKey ? "ok" : ""}`}
+                                  title={copiedKey === pKey ? "已复制密码" : "复制密码"}
+                                  aria-label="复制密码"
+                                  onClick={() => quickCopy(pKey, a.password)}
+                                >
+                                  {copiedKey === pKey ? <Check size={13} strokeWidth={2.2} /> : <KeyRound size={13} strokeWidth={1.8} />}
+                                </button>
+                              )}
+                            </span>
+                          )}
                           <span className="dots">
                             {dotOrder(a.links, a.backups).map((l) => {
                               const i = identById.get(l);
@@ -628,7 +743,7 @@ export default function LedgerView({ module }: { module: ModuleDef }) {
                           </span>
                         </div>
                       </motion.div>
-                    ))}
+                    );})}
                   </div>
                 </motion.div>
               );

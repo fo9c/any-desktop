@@ -5,8 +5,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUpDown, ChevronDown, RotateCw, Search } from "lucide-react";
+import { ArrowUpDown, Check, ChevronDown, Copy, RotateCw, Search } from "lucide-react";
 import type { ModuleDef } from "../../core/types";
+import { isWindows } from "../../lib/platform";
 import { PageLayout, Squircle } from "../../ui";
 import Segmented from "../license/Segmented";
 
@@ -84,6 +85,27 @@ const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matc
 const nameOf = (c: string) => CURRENCIES[c]?.[0] ?? c;
 const flagOf = (c: string) => CURRENCIES[c]?.[1] ?? "🏳️";
 
+/** 跨平台币种标识：macOS 显示彩色国旗，Windows 避免国旗 Emoji 退化为字母改用精致等宽代码徽章 */
+function CurrencyBadge({ code, size = "md" }: { code: string; size?: "sm" | "md" }) {
+  if (!isWindows()) {
+    return <span className={size === "sm" ? "text-[16px] leading-[20px]" : "text-[18px] leading-[22px]"}>{flagOf(code)}</span>;
+  }
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-[6px] bg-fill-search font-mono font-semibold text-text-2"
+      style={{
+        height: size === "sm" ? 20 : 22,
+        minWidth: size === "sm" ? 32 : 36,
+        padding: "0 5px",
+        fontSize: size === "sm" ? 10.5 : 11,
+        letterSpacing: "0.02em",
+      }}
+    >
+      {code}
+    </span>
+  );
+}
+
 // 页面重新挂载时先显示上次的数据（DESIGN.md §8.1）；走势只放内存，最多 24 组
 let cachedPrefs: Prefs | null = null;
 const rateCache = new Map<string, Rate>();
@@ -128,7 +150,21 @@ export default function FxView({ module }: { module: ModuleDef }) {
   const [stale, setStale] = useState(false);
   const [loadingRate, setLoadingRate] = useState(false);
   const [editing, setEditing] = useState<{ side: "from" | "to"; text: string } | null>(null);
+  const [copiedSide, setCopiedSide] = useState<"from" | "to" | null>(null);
+  const copyTimer = useRef<number | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  const copyAmount = (side: "from" | "to", val: number) => {
+    if (!isFinite(val)) return;
+    const raw = String(Math.round(val * 10000) / 10000);
+    navigator.clipboard?.writeText(raw).catch(() => {});
+    setCopiedSide(side);
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopiedSide(null), 1400);
+  };
+  useEffect(() => () => {
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
+  }, []);
   const rootRef = useRef<HTMLDivElement>(null);
   // 换算区左右两栏，内容区不到 640（最小窗口）才上下排；走势图始终在下方占满宽度
   const [stackTop, setStackTop] = useState(false);
@@ -217,8 +253,9 @@ export default function FxView({ module }: { module: ModuleDef }) {
     const code = prefs[side];
     const v = side === "from" ? fromAmount : toAmount;
     const isEditing = editing?.side === side;
+    const isCopied = copiedSide === side;
     return (
-      <Squircle radius={14} className="flex h-[64px] items-center bg-bg-sub pl-[8px] pr-[8px]">
+      <Squircle radius={14} className="group/fxrow flex h-[64px] items-center bg-bg-sub pl-[8px] pr-[8px]">
         <input
           value={isEditing ? editing.text : fmtAmount(v)}
           placeholder={rateErr ? "" : "正在换算…"}
@@ -241,6 +278,20 @@ export default function FxView({ module }: { module: ModuleDef }) {
           }}
           className="h-[48px] min-w-0 flex-1 rounded-[10px] bg-transparent px-[12px] text-[22px] font-semibold leading-[28px] tabular-nums text-text outline-none placeholder:text-[15px] placeholder:font-normal placeholder:text-text-3"
         />
+        {isFinite(v) && (
+          <button
+            type="button"
+            title={isCopied ? "已复制金额" : "复制金额"}
+            aria-label="复制金额"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => copyAmount(side, v)}
+            className={`mr-[2px] flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] transition-opacity duration-fast hover:bg-fill-selected ${
+              isCopied ? "opacity-100 text-ok" : "opacity-0 text-text-3 hover:text-text group-hover/fxrow:opacity-100"
+            }`}
+          >
+            {isCopied ? <Check size={14} strokeWidth={2.2} /> : <Copy size={13} strokeWidth={1.8} />}
+          </button>
+        )}
         <CurrencyPicker value={code} onPick={(c) => pick(side, c)} />
       </Squircle>
     );
@@ -369,7 +420,7 @@ function CurrencyPicker({ value, onPick }: { value: string; onPick: (c: string) 
         }}
         className={`flex h-[40px] items-center gap-[8px] rounded-full pl-[10px] pr-[10px] text-body font-medium text-text transition-colors duration-fast hover:bg-fill-selected ${open ? "bg-fill-selected" : ""}`}
       >
-        <span className="text-[18px] leading-[22px]">{flagOf(value)}</span>
+        <CurrencyBadge code={value} size="md" />
         <span className="whitespace-nowrap">{nameOf(value)}</span>
         <ChevronDown size={14} className={`text-text-3 transition-transform duration-fast ${open ? "rotate-180" : ""}`} />
       </button>
@@ -410,7 +461,7 @@ function CurrencyPicker({ value, onPick }: { value: string; onPick: (c: string) 
                   }}
                   className={`flex h-[36px] w-full items-center gap-[10px] rounded-[10px] px-[10px] text-left text-body transition-colors duration-fast hover:bg-fill-search ${c === value ? "text-accent" : "text-text"}`}
                 >
-                  <span className="text-[16px] leading-[20px]">{flagOf(c)}</span>
+                  <CurrencyBadge code={c} size="sm" />
                   <span className="min-w-0 flex-1 truncate">{nameOf(c)}</span>
                   <span className="tabular-nums text-text-3">{c}</span>
                 </button>

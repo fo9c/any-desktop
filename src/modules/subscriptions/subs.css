@@ -23,8 +23,8 @@
   font-size: 13px; font-weight: 500; background: var(--fill-search); color: var(--text); transition: background 0.2s, transform 0.2s var(--sb-ease); }
 .sb-btn:hover { background: var(--fill-selected); }
 .sb-btn:active { transform: scale(0.97); }
-.sb-btn.primary { background: var(--text); color: var(--bg); }
-.sb-btn.primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--bg)); }
+.sb-btn.primary { background: var(--accent); color: #fff; }
+.sb-btn.primary:hover { filter: brightness(1.06); background: var(--accent); }
 .sb-btn.danger { background: var(--fail); color: #fff; }
 .sb-btn svg { width: 13px; height: 13px; }
 

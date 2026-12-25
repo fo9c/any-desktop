@@ -111,7 +111,13 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
     ]);
     setRecent(
       [
-        ...xs.map((h) => ({ platform: "x" as const, ts: h.ts, id: `x:${h.id}`, url: h.url, label: `@${h.author}` })),
+        ...xs.map((h) => ({
+          platform: "x" as const,
+          ts: h.ts,
+          id: `x:${h.id}`,
+          url: h.url,
+          label: h.author.startsWith("@") ? h.author : `@${h.author}`,
+        })),
         ...bs.map((h) => ({ platform: "bili" as const, ts: h.ts, id: `bili:${h.id}`, url: h.url, label: h.title })),
         ...ds.map((h) => ({ platform: "douyin" as const, ts: h.ts, id: `douyin:${h.id}`, url: h.url, label: h.title })),
         ...ys.map((h) => ({ platform: "youtube" as const, ts: h.ts, id: `youtube:${h.id}`, url: h.url, label: h.title })),

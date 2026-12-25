@@ -168,14 +168,107 @@ function devPreviewMock(): Plugin {
       if (cmd === "lan_reconnect_all") return 1;
       if (cmd === "lan_reconnect_peer") return true;
       if (cmd === "get_statuses" || cmd === "list_modules") return [];
-      if (cmd === "ledger_list") return { accounts: [], idents: [], files: {} };
-      if (cmd === "subs_list") return { groups: [], subs: [], last_paid: {} };
-      if (cmd === "subs_rates") return { rates: {} };
+      if (cmd === "ledger_list") {
+        return {
+          idents: [
+            { id: 101, kind: "email", platform: "", value: "fo9c@icloud.com", password: "••••", note: "主力邮箱", color: 1, parent_id: null, files: [], created_ts: now - 864000000 },
+            { id: 102, kind: "email", platform: "", value: "fo9c.work@gmail.com", password: "••••", note: "海外/开发", color: 2, parent_id: null, files: [], created_ts: now - 764000000 },
+            { id: 103, kind: "phone", platform: "", value: "13800138000", password: "", note: "联通主卡", color: 3, parent_id: null, files: [], created_ts: now - 964000000 },
+            { id: 104, kind: "social", platform: "微信", value: "fo9c_wx", password: "", note: "个人微信", color: 4, parent_id: null, files: [], created_ts: now - 664000000 },
+            { id: 105, kind: "social", platform: "QQ", value: "100861234", password: "", note: "大号", color: 1, parent_id: null, files: [], created_ts: now - 564000000 },
+          ],
+          accounts: [
+            { id: 1, group: "开发平台", name: "GitHub", url: "https://github.com", username: "fo9c", password: "demo-password", note: "开启 2FA + SSH Key", todo: "月底前轮换 PAT Token", todo_color: 4, recovery: "ABCD-1234", files: [], logo: null, links: [102, 103], backups: [101], created_ts: now - 800000000 },
+            { id: 2, group: "开发平台", name: "Cloudflare", url: "https://dash.cloudflare.com", username: "fo9c.work@gmail.com", password: "demo-password", note: "域名托管与 Workers", todo: "", todo_color: 1, recovery: "", files: [], logo: null, links: [102], backups: [], created_ts: now - 700000000 },
+            { id: 3, group: "日常服务", name: "Apple ID", url: "https://appleid.apple.com", username: "fo9c@icloud.com", password: "demo-password", note: "国区主力账号", todo: "", todo_color: 1, recovery: "", files: [], logo: null, links: [101, 103], backups: [], created_ts: now - 600000000 },
+            { id: 4, group: "日常服务", name: "OpenAI", url: "https://platform.openai.com", username: "fo9c.work@gmail.com", password: "demo-password", note: "ChatGPT Plus + API", todo: "检查账单上限", todo_color: 3, recovery: "", files: [], logo: null, links: [102], backups: [], created_ts: now - 500000000 },
+            { id: 5, group: "影音娱乐", name: "哔哩哔哩", url: "https://www.bilibili.com", username: "13800138000", password: "demo-password", note: "年度大会员", todo: "", todo_color: 1, recovery: "", files: [], logo: null, links: [103, 104, 105], backups: [], created_ts: now - 400000000 },
+            { id: 6, group: "影音娱乐", name: "Steam", url: "https://store.steampowered.com", username: "fo9c_play", password: "demo-password", note: "已绑手机令牌", todo: "", todo_color: 1, recovery: "R12345", files: [], logo: null, links: [101, 103], backups: [], created_ts: now - 300000000 },
+          ],
+        };
+      }
+      if (cmd === "subs_list") {
+        const dStr = (offsetDays) => {
+          const d = new Date(now + offsetDays * 86400000);
+          return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        };
+        return {
+          groups: [
+            { id: 1, name: "AI 工具", color: 1, sort: 0 },
+            { id: 2, name: "云与影音", color: 3, sort: 1 },
+            { id: 3, name: "效率软件", color: 2, sort: 2 },
+          ],
+          subs: [
+            { id: 1, group_id: 1, name: "ChatGPT Plus", domain: "chatgpt.com", logo: null, amount: 20, currency: "USD", cycle: 1, start_date: dStr(-120), due_date: dStr(2), created_ts: now - 864000000 },
+            { id: 2, group_id: 1, name: "Claude Pro", domain: "claude.ai", logo: null, amount: 20, currency: "USD", cycle: 1, start_date: dStr(-90), due_date: dStr(11), created_ts: now - 764000000 },
+            { id: 3, group_id: 2, name: "iCloud+ 200GB", domain: "icloud.com", logo: null, amount: 21, currency: "CNY", cycle: 1, start_date: dStr(-365), due_date: dStr(6), created_ts: now - 664000000 },
+            { id: 4, group_id: 2, name: "Netflix", domain: "netflix.com", logo: null, amount: 15.49, currency: "USD", cycle: 1, start_date: dStr(-180), due_date: dStr(19), created_ts: now - 564000000 },
+            { id: 5, group_id: 2, name: "哔哩哔哩大会员", domain: "bilibili.com", logo: null, amount: 148, currency: "CNY", cycle: 12, start_date: dStr(-200), due_date: dStr(165), created_ts: now - 464000000 },
+            { id: 6, group_id: 3, name: "Raycast Pro", domain: "raycast.com", logo: null, amount: 8, currency: "USD", cycle: 1, start_date: dStr(-60), due_date: dStr(24), created_ts: now - 364000000 },
+          ],
+          last_paid: { "3": now - 86400000 * 24 },
+        };
+      }
+      if (cmd === "subs_rates") return { ts: now, rates: { CNY: 1, USD: 0.1379, EUR: 0.128, GBP: 0.108, JPY: 21.3, HKD: 1.07 } };
+      if (cmd === "fx_prefs_get") return { from: "USD", to: "CNY", amount: 100, range: "1m" };
+      if (cmd === "fx_rate") return { rate: 7.2485, date: "2026-12-25" };
+      if (cmd === "fx_history") {
+        const pts = [];
+        for (let i = 29; i >= 0; i--) {
+          const d = new Date(now - i * 86400000);
+          const s = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+          pts.push([s, +(7.21 + Math.sin(i * 0.35) * 0.035 + (29 - i) * 0.0012).toFixed(4)]);
+        }
+        return pts;
+      }
+      if (cmd === "collector_history") return [{ id: "1892341", url: "https://x.com/openai/status/1892341", author: "@OpenAI", text: "Introducing the next generation reasoning model…", ts: now - 3600000 }];
+      if (cmd === "bili_history") return [{ bvid: "BV1xx411c7mD", url: "https://www.bilibili.com/video/BV1xx411c7mD", title: "【4K】Mac 与 Windows 跨端效率工具实战演示", ts: now - 7200000 }];
+      if (cmd === "douyin_history" || cmd === "youtube_history") return [];
+      if (cmd === "netwatch_overview") {
+        const mkSeries = (base) => Array.from({ length: 24 }, (_, i) => ({ ts: now - (23 - i) * 150000, value: Math.round(base + Math.sin(i * 0.6) * (base * 0.12)) }));
+        return {
+          enabled: true,
+          clash: { running: true, mode: "rule", tun: true },
+          burst: false,
+          env: { id: 1, name: "家庭宽带 Wi-Fi", kind: "wifi", since_ts: now - 14400000 },
+          local: { ip: "112.96.42.18", isp: "中国联通", region: "广东 深圳" },
+          entries: [{ ip: "183.240.12.8", port: 443, org: "CN2 GIA", region: "香港", latency_ms: 28 }],
+          exit: { ip: "45.76.192.11", org: "Vultr Tokyo", region: "日本 东京" },
+          last_round_ts: now - 12000,
+          sites: [
+            { id: "google", name: "Google", domestic: false, last: { ts: now - 12000, ok: true, total: 142, tunnel: 31, tls: 48, ttfb: 63, entry: "HK", err: null }, median_1h: 138, min_1h: 118, max_1h: 185, fails_1h: 0, series_1h: mkSeries(140) },
+            { id: "github", name: "GitHub", domestic: false, last: { ts: now - 12000, ok: true, total: 196, tunnel: 35, tls: 62, ttfb: 99, entry: "HK", err: null }, median_1h: 189, min_1h: 162, max_1h: 245, fails_1h: 0, series_1h: mkSeries(192) },
+            { id: "chatgpt", name: "ChatGPT", domestic: false, last: { ts: now - 12000, ok: true, total: 268, tunnel: 34, tls: 71, ttfb: 163, entry: "HK", err: null }, median_1h: 255, min_1h: 220, max_1h: 340, fails_1h: 1, series_1h: mkSeries(260) },
+            { id: "bilibili", name: "哔哩哔哩", domestic: true, last: { ts: now - 12000, ok: true, total: 36, tunnel: null, tls: 14, ttfb: 22, entry: null, err: null }, median_1h: 34, min_1h: 28, max_1h: 52, fails_1h: 0, series_1h: mkSeries(35) },
+            { id: "weixin", name: "微信", domestic: true, last: { ts: now - 12000, ok: true, total: 29, tunnel: null, tls: 11, ttfb: 18, entry: null, err: null }, median_1h: 28, min_1h: 22, max_1h: 41, fails_1h: 0, series_1h: mkSeries(29) },
+          ],
+        };
+      }
+      if (cmd === "netwatch_timeline") {
+        const n = 48;
+        return {
+          start: now - 86400000,
+          end: now,
+          step: 1800000,
+          lines: {
+            entry: Array.from({ length: n }, (_, i) => Math.round(28 + Math.sin(i * 0.4) * 6)),
+            overseas: Array.from({ length: n }, (_, i) => Math.round(175 + Math.cos(i * 0.3) * 32)),
+            domestic: Array.from({ length: n }, (_, i) => Math.round(32 + Math.sin(i * 0.5) * 5)),
+          },
+          state: {
+            entry: Array.from({ length: n }, () => 1),
+            overseas: Array.from({ length: n }, (_, i) => (i === 22 ? 2 : 1)),
+            domestic: Array.from({ length: n }, () => 1),
+          },
+          envs: [{ start: now - 86400000, end: now, env_id: 1, name: "家庭宽带 Wi-Fi", kind: "wifi" }],
+          summary: { entry: { fail_rate: 0, avg: 28 }, overseas: { fail_rate: 0.02, avg: 176 }, domestic: { fail_rate: 0, avg: 32 } },
+        };
+      }
       if (cmd === "storage_usage") return { root: "/Users/fo9c/Library/Application Support/dev.fo9c.gongjutai", total: 12000000, db: 1800000, logs: 650000, config: 220000, tmp: 150000, cache: 9180000 };
       if (cmd === "ai_engine_status") return { native_apple: false, runtime_ready: true, matte_ready: true, ocr_ready: true, models_dir: "C:\\Users\\fo9c\\AppData\\Roaming\\dev.fo9c.gongjutai\\models", total_bytes: 82400000 };
       if (cmd === "plugin:autostart|is_enabled") return false;
       if (cmd === "plugin:autostart|enable" || cmd === "plugin:autostart|disable") return null;
-      if (cmd === "ask_config_get") return { base_url: "", model: "", extra: "", mcp_servers: [], has_key: false, web_search: false, context_window: 0, context_window_auto: true };
+      if (cmd === "ask_config_get") return { base_url: "https://api.deepseek.com/v1", model: "deepseek-v3.2", extra: "", mcp_servers: [], has_key: true, key_hint: "sk-••9f2a", web_search: true, context_window: 128000, context_window_auto: true };
       if (cmd === "bili_status") return { state: "none", profile: null, saved_at: null };
       if (cmd === "yt_status") return { state: "none", browser: null, saved_at: null, browsers: [{ id: "chrome", name: "Chrome" }, { id: "edge", name: "Edge" }], version: "2026.12.10", bytes: 31400000 };
       if (cmd === "license_signing_status") return { available: false, reason: "未配置私钥" };

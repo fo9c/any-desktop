@@ -3,10 +3,21 @@
 .lg-head .sum { margin-left: auto; font-size: 13px; color: var(--text-2); }
 .lg-head .sum b { color: var(--warn); font-weight: 600; }
 .lg-btn { height: 28px; padding: 0 12px; border-radius: var(--radius-control); display: inline-flex; align-items: center; gap: 6px;
-  font-size: 13px; font-weight: 500; background: var(--text); color: var(--bg); transition: background 0.2s, transform 0.2s var(--ease); }
-.lg-btn:hover { background: color-mix(in srgb, var(--text) 86%, var(--bg)); }
+  font-size: 13px; font-weight: 500; background: var(--accent); color: #fff; transition: filter 0.2s, transform 0.2s var(--ease); }
+.lg-btn:hover { filter: brightness(1.06); }
 .lg-btn:active { transform: scale(0.97); }
 .lg-btn svg { width: 12px; height: 12px; }
+
+/* 页内搜索框（与左栏等宽，轻盈贴合） */
+.lg-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 10px;
+  background: var(--fill-search); box-shadow: inset 0 0 0 0.5px var(--line); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.lg-search:focus-within { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.lg-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 13px; color: var(--text); }
+.lg-search input::placeholder { color: var(--text-3); }
+.lg-search-cnt { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.lg-search-clr { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: var(--text-3);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.lg-search-clr:hover { background: var(--fill-selected); color: var(--text); }
 
 .lg-stage { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 30%, 340px); column-gap: clamp(40px, 6%, 72px); }
 /* 两栏各自滚动，系统滚动条隐藏；底部留页面底距，最后一行能滚到舒服的位置 */
@@ -27,8 +38,17 @@
 .lg-row .tx { margin-left: 12px; min-width: 0; flex: 1; }
 .lg-row .n { font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg-row .s { font-size: 12px; line-height: 16px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lg-row .meta { display: flex; align-items: center; gap: 10px; margin-left: 12px; flex: none; }
-.lg-row .todo { font-size: 12px; color: var(--warn); font-weight: 600; max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-row .meta { display: flex; align-items: center; gap: 8px; margin-left: 12px; flex: none; }
+.lg-row .todo { font-size: 11.5px; line-height: 16px; color: var(--warn); font-weight: 500; max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 2px 8px; border-radius: 9999px; background: color-mix(in srgb, currentColor 12%, transparent); }
+/* 悬停行内快捷复制（账号 / 密码） */
+.lg-quick { display: flex; align-items: center; gap: 3px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.lg-row:hover .lg-quick, .lg-row.self .lg-quick, .lg-quick.copied { opacity: 1; pointer-events: auto; }
+.lg-qbtn { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--text-2);
+  background: transparent; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.lg-qbtn:hover { background: var(--bg); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--line); }
+.lg-qbtn:active { transform: scale(0.93); }
+.lg-qbtn.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .lg-row .dots { display: flex; gap: 4px; }
 .lg-row .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 /* 辅助绑定：空心圈，用描边画（比 inset 阴影清晰），外径比实心点大 1px 视觉上才一样重 */

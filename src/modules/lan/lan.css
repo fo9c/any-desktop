@@ -134,8 +134,8 @@
   background: var(--fill-selected);
 }
 .lan-pill-btn.on {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: #fff;
   box-shadow: none;
 }
 
@@ -155,8 +155,8 @@
   color: var(--text);
 }
 .lan-icon-btn.on {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: #fff;
   box-shadow: none;
 }
 
