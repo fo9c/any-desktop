@@ -168,6 +168,7 @@ function devPreviewMock(): Plugin {
       if (cmd === "subs_list") return { groups: [], subs: [], last_paid: {} };
       if (cmd === "subs_rates") return { rates: {} };
       if (cmd === "storage_usage") return { root: "/Users/fo9c/Library/Application Support/dev.fo9c.gongjutai", total: 12000000, db: 1800000, logs: 650000, config: 220000, tmp: 150000, cache: 9180000 };
+      if (cmd === "ai_engine_status") return { native_apple: false, runtime_ready: false, matte_ready: false, ocr_ready: false, models_dir: "C:\\Users\\fo9c\\AppData\\Roaming\\dev.fo9c.gongjutai\\models", total_bytes: 0 };
       if (cmd === "ask_config_get") return { base_url: "", model: "", extra: "", mcp_servers: [], has_key: false, web_search: false, context_window: 0, context_window_auto: true };
       if (cmd === "bili_status") return { logged_in: false };
       if (cmd === "yt_status") return { has_cookies: false };

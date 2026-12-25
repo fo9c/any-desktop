@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod ai_engine;
 pub mod ask;
 #[cfg(target_os = "macos")]
 pub mod ask_mac;

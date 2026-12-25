@@ -101,6 +101,7 @@ pub struct OcrOut {
 #[tauri::command]
 pub async fn ocr_run(app: AppHandle, path: String, name: Option<String>) -> Result<OcrOut, String> {
     let dir = work_dir(&app, "ocr")?;
+    let paths = app.state::<Paths>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let t0 = Instant::now();
         let path = PathBuf::from(path);
@@ -108,13 +109,14 @@ pub async fn ocr_run(app: AppHandle, path: String, name: Option<String>) -> Resu
         let input = stage(&dir, &path)?;
         #[cfg(target_os = "macos")]
         {
+            let _ = &paths;
             let (width, height, lines) = super::imgtool_mac::recognize(&input)?;
             Ok(OcrOut { name, src: input.to_string_lossy().into_owned(), width, height, lines, ms: t0.elapsed().as_millis() as u64 })
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (input, name, t0);
-            Err("只支持 macOS".to_string())
+            let (width, height, lines) = super::ai_engine::ocr_recognize(&paths, &input)?;
+            Ok(OcrOut { name, src: input.to_string_lossy().into_owned(), width, height, lines, ms: t0.elapsed().as_millis() as u64 })
         }
     })
     .await

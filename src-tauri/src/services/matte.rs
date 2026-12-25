@@ -79,12 +79,13 @@ fn inside(dir: &Path, p: &Path) -> bool {
 #[tauri::command]
 pub async fn matte_run(app: AppHandle, path: String, method: Option<String>, name: Option<String>) -> Result<MatteOut, String> {
     let dir = work_dir(&app);
-    tauri::async_runtime::spawn_blocking(move || run(&dir, Path::new(&path), method.as_deref(), name))
+    let paths = app.state::<Paths>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || run(&paths, &dir, Path::new(&path), method.as_deref(), name))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn run(dir: &Path, path: &Path, method: Option<&str>, name: Option<String>) -> Result<MatteOut, String> {
+fn run(paths: &Paths, dir: &Path, path: &Path, method: Option<&str>, name: Option<String>) -> Result<MatteOut, String> {
     let t0 = Instant::now();
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     if !path.is_file() {
@@ -104,11 +105,11 @@ fn run(dir: &Path, path: &Path, method: Option<&str>, name: Option<String>) -> R
         fs::copy(path, &p).map_err(|e| format!("读不了这个文件：{e}"))?;
         p
     };
-    process(dir, &input, method, name, t0)
+    process(paths, dir, &input, method, name, t0)
 }
 
 #[cfg(target_os = "macos")]
-fn process(dir: &Path, input: &Path, method: Option<&str>, name: String, t0: Instant) -> Result<MatteOut, String> {
+fn process(_paths: &Paths, dir: &Path, input: &Path, method: Option<&str>, name: String, t0: Instant) -> Result<MatteOut, String> {
     use super::matte_mac::{vision_mask, write_png, GifWriter, Source};
 
     let src = Source::open(input, STILL_MAX, ANIM_MAX, MAX_FRAMES)?;
@@ -210,8 +211,64 @@ fn process(dir: &Path, input: &Path, method: Option<&str>, name: String, t0: Ins
 }
 
 #[cfg(not(target_os = "macos"))]
-fn process(_: &Path, _: &Path, _: Option<&str>, _: String, _: Instant) -> Result<MatteOut, String> {
-    Err("抠图只支持 macOS".into())
+fn process(paths: &Paths, dir: &Path, input: &Path, method: Option<&str>, name: String, t0: Instant) -> Result<MatteOut, String> {
+    use image::imageops::FilterType;
+    use image::{DynamicImage, GenericImageView, ImageFormat, RgbaImage};
+
+    let mut img = image::open(input).map_err(|e| format!("无法打开图片：{e}"))?;
+    let (ow, oh) = img.dimensions();
+    if ow as usize > STILL_MAX || oh as usize > STILL_MAX {
+        img = img.resize(STILL_MAX as u32, STILL_MAX as u32, FilterType::Lanczos3);
+    }
+    let rgba = img.to_rgba8();
+    let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+    let px = rgba.into_raw();
+
+    let refs: Vec<&[u8]> = vec![px.as_slice()];
+    let auto = method.is_none();
+    let bg: Option<Bg> = match method {
+        Some("smart") => None,
+        Some("solid") => Some(core::detect_bg(&refs, w, h, 0.0).ok_or("这张图看不出背景颜色")?),
+        _ => core::detect_bg(&refs, w, h, 0.55),
+    };
+
+    let mut empty = 0usize;
+    let out_rgba = match bg {
+        Some(bg) => core::solid(&px, w, h, bg),
+        None => match super::ai_engine::rmbg_mask(paths, &px, w, h)? {
+            Some(mask) => core::apply_mask(&px, &mask),
+            None => {
+                empty = 1;
+                vec![0u8; w * h * 4]
+            }
+        },
+    };
+
+    let stamp = now_ms();
+    let out = dir.join(format!("out-{stamp}.png"));
+    let out_img = RgbaImage::from_raw(w as u32, h as u32, out_rgba).ok_or("生成结果图失败")?;
+    DynamicImage::ImageRgba8(out_img)
+        .save_with_format(&out, ImageFormat::Png)
+        .map_err(|e| format!("保存 PNG 失败：{e}"))?;
+
+    let bytes = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+    Ok(MatteOut {
+        name,
+        src: input.to_string_lossy().into_owned(),
+        bytes,
+        out: out.to_string_lossy().into_owned(),
+        gif: None,
+        gif_bytes: None,
+        preview: None,
+        width: w,
+        height: h,
+        frames: 1,
+        method: if bg.is_some() { "solid" } else { "smart" }.into(),
+        auto,
+        bg: bg.map(|b| b.color),
+        empty,
+        ms: t0.elapsed().as_millis() as u64,
+    })
 }
 
 /// 从剪贴板取图：访达里复制的文件给原路径，截图 / 网页图片写进工作目录。返回路径，再交给 matte_run。
@@ -272,7 +329,8 @@ mod tests {
         let src = std::env::var("MATTE_SRC").unwrap();
         let dir = std::env::temp_dir().join("matte-test");
         let _ = std::fs::remove_dir_all(&dir);
-        let r = super::run(&dir, src.as_ref(), std::env::var("MATTE_METHOD").ok().as_deref(), None).unwrap();
+        let paths = super::Paths::new(dir.clone());
+        let r = super::run(&paths, &dir, src.as_ref(), std::env::var("MATTE_METHOD").ok().as_deref(), None).unwrap();
         println!(
             "{} {}x{} {}帧 {}ms bg={:?} empty={} out={} ({}B) gif={:?}",
             r.method, r.width, r.height, r.frames, r.ms, r.bg, r.empty, r.out, r.bytes, r.gif_bytes
