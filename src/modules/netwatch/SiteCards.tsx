@@ -1,11 +1,11 @@
 import { SiteLogo } from "./Logos";
 
-/** 延迟分级：快=绿、一般=正文色、慢=橙、很慢=红。国内站直连，门槛低得多。 */
-const GRADES = { overseas: [600, 1200, 2000], domestic: [100, 300, 800] };
+/** 延迟分级：绿（顺畅）→ 琥珀（偏慢）→ 红（慢/卡顿）。国内站直连阈值更严格。 */
+const GRADES = { overseas: [200, 500], domestic: [80, 200] };
 export function latencyColor(ms: number | null | undefined, domestic: boolean): string {
   if (ms == null) return "var(--text)";
-  const [a, b, c] = domestic ? GRADES.domestic : GRADES.overseas;
-  return ms <= a ? "var(--ok)" : ms <= b ? "var(--text)" : ms <= c ? "var(--warn)" : "var(--fail)";
+  const [okMax, warnMax] = domestic ? GRADES.domestic : GRADES.overseas;
+  return ms <= okMax ? "var(--ok)" : ms <= warnMax ? "var(--warn)" : "var(--fail)";
 }
 import { useMemo, useRef, useState } from "react";
 import { Squircle } from "../../ui";
@@ -178,8 +178,8 @@ function Card({ s, pending, gridRef }: { s: SiteInfo; pending: boolean; gridRef:
 
   const l = s.last;
   const failed = !!l && !l.ok;
-  const dot = pending || !l ? "var(--text-3)" : l.ok ? "var(--ok)" : "var(--fail)";
   const numColor = pending ? "var(--text-3)" : failed ? "var(--fail)" : l ? latencyColor(l.total, s.domestic) : "var(--text)";
+  const dot = pending || !l ? "var(--text-3)" : failed ? "var(--fail)" : latencyColor(l.total, s.domestic);
   const trans = "color 300ms var(--ease), background-color 300ms var(--ease)";
 
   return (

@@ -238,7 +238,8 @@ function devPreviewMock(): Plugin {
           sites: [
             { id: "google", name: "Google", domestic: false, last: { ts: now - 12000, ok: true, total: 142, tunnel: 31, tls: 48, ttfb: 63, entry: "HK", err: null }, median_1h: 138, min_1h: 118, max_1h: 185, fails_1h: 0, series_1h: mkSeries(140) },
             { id: "github", name: "GitHub", domestic: false, last: { ts: now - 12000, ok: true, total: 196, tunnel: 35, tls: 62, ttfb: 99, entry: "HK", err: null }, median_1h: 189, min_1h: 162, max_1h: 245, fails_1h: 0, series_1h: mkSeries(192) },
-            { id: "chatgpt", name: "ChatGPT", domestic: false, last: { ts: now - 12000, ok: true, total: 268, tunnel: 34, tls: 71, ttfb: 163, entry: "HK", err: null }, median_1h: 255, min_1h: 220, max_1h: 340, fails_1h: 1, series_1h: mkSeries(260) },
+            { id: "chatgpt", name: "ChatGPT", domestic: false, last: { ts: now - 12000, ok: true, total: 318, tunnel: 34, tls: 88, ttfb: 196, entry: "HK", err: null }, median_1h: 285, min_1h: 220, max_1h: 360, fails_1h: 1, series_1h: mkSeries(290) },
+            { id: "youtube", name: "YouTube", domestic: false, last: { ts: now - 12000, ok: true, total: 560, tunnel: 42, tls: 120, ttfb: 398, entry: "HK", err: null }, median_1h: 510, min_1h: 390, max_1h: 640, fails_1h: 0, series_1h: mkSeries(520) },
             { id: "bilibili", name: "哔哩哔哩", domestic: true, last: { ts: now - 12000, ok: true, total: 36, tunnel: null, tls: 14, ttfb: 22, entry: null, err: null }, median_1h: 34, min_1h: 28, max_1h: 52, fails_1h: 0, series_1h: mkSeries(35) },
             { id: "weixin", name: "微信", domestic: true, last: { ts: now - 12000, ok: true, total: 29, tunnel: null, tls: 11, ttfb: 18, entry: null, err: null }, median_1h: 28, min_1h: 22, max_1h: 41, fails_1h: 0, series_1h: mkSeries(29) },
           ],

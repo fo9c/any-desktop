@@ -111,11 +111,25 @@ function CopyValue({ text, copy, onCopied }: { text: string; copy?: string; onCo
     timer.current = window.setTimeout(() => setDone(false), 1400);
   };
   return (
-    <button type="button" onClick={click} className="group mt-1 flex max-w-full items-center gap-2 text-left" title="点击复制">
+    <button
+      type="button"
+      onClick={click}
+      className="group -ml-1.5 mt-1 inline-flex max-w-[calc(100%+6px)] items-center gap-1.5 rounded-[7px] px-1.5 py-[1px] text-left transition-colors duration-150 hover:bg-fill-search"
+      title="点击复制 IP"
+    >
       <span className="truncate text-headline tabular-nums text-text">{text}</span>
       <span className="relative inline-flex h-[14px] w-[14px] shrink-0">
-        <Copy size={13} className="absolute inset-0 text-text-3 opacity-0 transition-opacity duration-150 group-hover:opacity-100" style={done ? { opacity: 0 } : undefined} />
-        <Check size={14} className="absolute inset-0 transition-opacity duration-150" style={{ color: "var(--ok)", opacity: done ? 1 : 0 }} />
+        <Copy
+          size={12}
+          className="absolute inset-0 m-auto text-text-3 opacity-45 transition-opacity duration-150 group-hover:text-text-2 group-hover:opacity-100"
+          style={done ? { opacity: 0 } : undefined}
+        />
+        <Check
+          size={13}
+          strokeWidth={2.2}
+          className="absolute inset-0 m-auto transition-opacity duration-150"
+          style={{ color: "var(--ok)", opacity: done ? 1 : 0 }}
+        />
       </span>
     </button>
   );
@@ -263,8 +277,20 @@ export default function EnvCard({ ov, onRenamed }: { ov: Overview; onRenamed: ()
     },
   ];
 
+  const heroBg =
+    st.tone === "idle"
+      ? "var(--bg-sub)"
+      : `radial-gradient(95% 135% at 100% 0%, color-mix(in srgb, ${toneColor} 12%, transparent) 0%, transparent 58%), radial-gradient(85% 120% at 0% 100%, color-mix(in srgb, var(--accent) 6%, transparent) 0%, transparent 55%), var(--bg-sub)`;
+
   return (
-    <Squircle radius={18} className="w-full bg-bg-sub p-inset">
+    <Squircle
+      radius={18}
+      className="w-full p-inset"
+      style={{
+        background: heroBg,
+        boxShadow: "inset 0 0 0 0.5px var(--line)",
+      }}
+    >
       <div ref={ref}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
@@ -272,8 +298,14 @@ export default function EnvCard({ ov, onRenamed }: { ov: Overview; onRenamed: ()
             <EnvName ov={ov} onRenamed={onRenamed} />
           </div>
           <div className="mt-1 flex shrink-0 flex-col items-end">
-            <div className="flex items-center gap-2 text-headline" style={{ color: toneColor }}>
-              <span className="inline-block h-[8px] w-[8px] rounded-full" style={{ background: toneColor }} />
+            <div
+              className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-[13px] font-semibold"
+              style={{
+                color: toneColor,
+                background: st.tone === "idle" ? "var(--fill-search)" : `color-mix(in srgb, ${toneColor} 13%, transparent)`,
+              }}
+            >
+              <span className="inline-block h-[7px] w-[7px] rounded-full" style={{ background: toneColor }} />
               {st.text}
             </div>
             {ov.burst && ov.enabled && <div className="mt-1 text-body text-text-2">异常，每 10 秒测一次</div>}
