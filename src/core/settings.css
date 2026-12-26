@@ -65,6 +65,9 @@
   border-radius: 50%;
   background: var(--accent);
 }
+.set-tab-dot.ok {
+  background: var(--ok);
+}
 
 /* ---------- 品牌版本光感头卡（常规页顶部） ---------- */
 .set-hero {

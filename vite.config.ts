@@ -308,7 +308,33 @@ function devPreviewMock(): Plugin {
       if (cmd === "bili_status") return { state: "none", profile: null, saved_at: null };
       if (cmd === "yt_status") return { state: "none", browser: null, saved_at: null, browsers: [{ id: "chrome", name: "Chrome" }, { id: "edge", name: "Edge" }], version: "2026.12.10", bytes: 31400000 };
       if (cmd === "license_signing_status") return { available: false, reason: "未配置私钥" };
-      if (cmd === "plugin:app|version") return "0.38.0";
+      if (cmd === "plugin:app|version") return "0.39.2";
+      if (cmd === "plugin:updater|check") {
+        if (location.search.includes("update=ready") || location.search.includes("update=downloading")) {
+          return {
+            rid: 9001,
+            currentVersion: "0.39.2",
+            version: "0.40.0",
+            body: "后台自动静默下载更新，左下角一键重启生效",
+            rawJson: {},
+          };
+        }
+        return null;
+      }
+      if (cmd === "plugin:updater|download") {
+        const ch = args && args.onEvent;
+        const cbId = typeof ch === "string" && ch.startsWith("__CHANNEL__:") ? Number(ch.slice(12)) : null;
+        const send = (ev) => { if (cbId != null && cbs[cbId]) cbs[cbId](ev); };
+        send({ event: "Started", data: { contentLength: 1000 } });
+        send({ event: "Progress", data: { chunkLength: 680 } });
+        if (location.search.includes("update=downloading")) {
+          return new Promise(() => {});
+        }
+        send({ event: "Progress", data: { chunkLength: 320 } });
+        send({ event: "Finished" });
+        return 9002;
+      }
+      if (cmd === "plugin:updater|install" || cmd === "plugin:resources|close" || cmd === "plugin:process|restart") return null;
       if (cmd === "plugin:event|listen") return 0;
       if (cmd === "plugin:event|unlisten") return null;
       return null;

@@ -17,6 +17,7 @@ import {
   Palette,
   Power,
   RefreshCw,
+  RotateCw,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -26,6 +27,7 @@ import {
 import { Button, PageTitle } from "../ui";
 import { dataApi, formatAgo, formatBytes, useStorageUsage } from "../services";
 import { isWindows } from "../lib/platform";
+import { useOnPageActivate } from "../lib/pageActive";
 import {
   navigateTo,
   onSettingsTabRequest,
@@ -36,7 +38,14 @@ import { lanApi, useLanState, useSelectedPeerId, type PeerView } from "../module
 import LanToast, { type ToastMsg } from "../modules/lan/LanToast";
 import type { AiEngineStatus } from "../modules/image/EngineSetupCard";
 import AccountsSection from "./AccountsSection";
-import { checkForUpdate, installUpdate, useUpdater } from "./updaterStore";
+import {
+  checkForUpdate,
+  downloadUpdate,
+  ensureCheckedOnGeneralTab,
+  restartToUpdate,
+  setAutoDownload,
+  useUpdater,
+} from "./updaterStore";
 import "../modules/lan/lan.css";
 import "./settings.css";
 
@@ -46,7 +55,12 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<SettingsTabId>(() => takePendingSettingsTab() ?? "general");
   const [notice, setNotice] = useState<ToastMsg | null>(null);
   const updater = useUpdater();
-  const hasUpdate = updater.state.kind === "available";
+  const updateDot: "ok" | "accent" | undefined =
+    updater.state.kind === "ready" || updater.state.kind === "restarting"
+      ? "ok"
+      : updater.state.kind === "available" || updater.state.kind === "downloading"
+        ? "accent"
+        : undefined;
 
   useEffect(() => {
     const pending = takePendingSettingsTab();
@@ -56,8 +70,8 @@ export default function SettingsPage() {
 
   const flash = (kind: ToastMsg["kind"], text: string) => setNotice({ kind, text });
 
-  const tabs: { id: SettingsTabId; label: string; icon: typeof SlidersHorizontal; dot?: boolean }[] = [
-    { id: "general", label: "常规与更新", icon: SlidersHorizontal, dot: hasUpdate },
+  const tabs: { id: SettingsTabId; label: string; icon: typeof SlidersHorizontal; dot?: "ok" | "accent" }[] = [
+    { id: "general", label: "常规与更新", icon: SlidersHorizontal, dot: updateDot },
     { id: "services", label: "服务与授权", icon: Sparkles },
     { id: "sync", label: "跨端同步", icon: ArrowLeftRight },
     { id: "storage", label: "存储与备份", icon: HardDrive },
@@ -82,7 +96,7 @@ export default function SettingsPage() {
                 >
                   <Icon size={13} />
                   <span>{t.label}</span>
-                  {t.dot && <span className="set-tab-dot" />}
+                  {t.dot && <span className={`set-tab-dot ${t.dot}`} />}
                 </button>
               );
             })}
@@ -103,7 +117,7 @@ export default function SettingsPage() {
 /* ───────────────────────── 1. 常规与更新 ───────────────────────── */
 
 function GeneralTab({ onFlash }: { onFlash: (kind: ToastMsg["kind"], text: string) => void }) {
-  const { version, state } = useUpdater();
+  const { version, state, autoDownload } = useUpdater();
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
 
@@ -111,7 +125,12 @@ function GeneralTab({ onFlash }: { onFlash: (kind: ToastMsg["kind"], text: strin
     isAutostartEnabled()
       .then(setAutostart)
       .catch(() => setAutostart(false));
+    ensureCheckedOnGeneralTab();
   }, []);
+
+  useOnPageActivate(() => {
+    ensureCheckedOnGeneralTab();
+  });
 
   async function toggleAutostart() {
     if (autostart == null || autoBusy) return;
@@ -133,26 +152,55 @@ function GeneralTab({ onFlash }: { onFlash: (kind: ToastMsg["kind"], text: strin
     }
   }
 
+  function toggleAutoDownload() {
+    const next = !autoDownload;
+    setAutoDownload(next);
+    onFlash("ok", next ? "已开启后台自动下载更新" : "已切换为手动下载更新");
+  }
+
   const busy = state.kind === "checking" || state.kind === "downloading" || state.kind === "restarting";
   const showBar = state.kind === "downloading" || state.kind === "restarting";
   const pct = state.kind === "restarting" ? 100 : state.kind === "downloading" ? state.percent : null;
 
   const pill = (() => {
     switch (state.kind) {
+      case "ready":
+        return { cls: "ok", text: `v${state.update.version} 已下好` };
       case "available":
         return { cls: "accent", text: `新版本 v${state.update.version}` };
       case "downloading":
-        return { cls: "accent", text: pct != null ? `下载中 ${pct}%` : "正在下载…" };
+        return { cls: "accent", text: pct != null ? `自动下载中 ${pct}%` : "正在后台下载…" };
       case "restarting":
-        return { cls: "ok", text: "即将重启…" };
+        return { cls: "ok", text: "正在重启更新…" };
       case "latest":
         return { cls: "ok", text: "已是最新" };
       case "checking":
         return { cls: "accent", text: "检查中…" };
       case "error":
-        return { cls: "err", text: "检查失败" };
+        return { cls: "err", text: "更新失败" };
       default:
-        return { cls: "ok", text: "自动更新就绪" };
+        return { cls: "ok", text: autoDownload ? "自动更新已开启" : "手动更新" };
+    }
+  })();
+
+  const subtitle = (() => {
+    switch (state.kind) {
+      case "ready":
+        return state.update.body?.trim()
+          ? `已自动下好并校验签名 · ${state.update.body.trim()}`
+          : `v${state.update.version} 已在后台自动下载并校验完成，点击右侧立即重启即可更新。`;
+      case "downloading":
+        return `正在后台静默下载 v${state.update.version} 并校验签名，完成后会在左下角提醒重启…`;
+      case "available":
+        return state.update.body?.trim() || "macOS 与 Windows 双端同步发布，点击右侧下载安装包。";
+      case "restarting":
+        return `正在安装 v${state.version} 并重新启动 Any，请稍候…`;
+      case "error":
+        return state.message;
+      default:
+        return autoDownload
+          ? "已开启后台自动下载 · 检测到新版本会自动下好并在左下角提醒重启"
+          : "跨平台效率工具台 · 通过 GitHub Releases 自动签名校验更新";
     }
   })();
 
@@ -172,21 +220,27 @@ function GeneralTab({ onFlash }: { onFlash: (kind: ToastMsg["kind"], text: strin
                   <span>{pill.text}</span>
                 </span>
               </div>
-              <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 4 }}>
-                {state.kind === "available"
-                  ? state.update.body?.trim() || "macOS 与 Windows 双端同步发布，点击右侧一键更新并重启。"
-                  : state.kind === "error"
-                    ? state.message
-                    : "跨平台效率工具台 · 通过 GitHub Releases 自动签名校验更新"}
-              </div>
+              <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 4 }}>{subtitle}</div>
             </div>
           </div>
 
           <div className="set-hero-actions">
+            {state.kind === "ready" && (
+              <Button variant="primary" disabled={busy} onClick={() => void restartToUpdate()}>
+                <RotateCw size={14} />
+                立即重启更新
+              </Button>
+            )}
             {state.kind === "available" && (
-              <Button variant="primary" disabled={busy} onClick={() => void installUpdate()}>
+              <Button variant="primary" disabled={busy} onClick={() => void downloadUpdate(false)}>
                 <Download size={14} />
-                更新到 v{state.update.version}
+                下载 v{state.update.version}
+              </Button>
+            )}
+            {state.kind === "error" && state.update && (
+              <Button variant="primary" disabled={busy} onClick={() => void downloadUpdate(false)}>
+                <Download size={14} />
+                重试下载
               </Button>
             )}
             <Button variant="secondary" disabled={busy} onClick={() => void checkForUpdate(false)}>
@@ -213,6 +267,19 @@ function GeneralTab({ onFlash }: { onFlash: (kind: ToastMsg["kind"], text: strin
       {/* 开放式系统偏好行（无多余灰框） */}
       <div className="set-group">
         <div className="set-group-title">系统偏好</div>
+
+        <button type="button" onClick={toggleAutoDownload} className="set-row clickable">
+          <div className="set-row-left">
+            <div className="set-icon-badge blue">
+              <Download size={15} />
+            </div>
+            <div style={{ textAlign: "left" }}>
+              <div className="set-row-title">后台自动下载更新</div>
+              <div className="set-row-sub">启动与进入本页时自动检查并静默下载新版本，就绪后在左下角提醒一键重启</div>
+            </div>
+          </div>
+          <span className={`lan-switch ${autoDownload ? "on" : ""}`} />
+        </button>
 
         <button type="button" onClick={() => void toggleAutostart()} disabled={autoBusy} className="set-row clickable">
           <div className="set-row-left">

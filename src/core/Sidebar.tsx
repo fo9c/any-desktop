@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Search, Settings, type LucideIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Download, RotateCw, Search, Settings, X, type LucideIcon } from "lucide-react";
 import { isWindows } from "../lib/platform";
+import { navigateToSettings } from "../lib/navigate";
 import { iconByName } from "../ui/Icon";
 import { StatusDot, Squircle } from "../ui";
 import { useAllStatuses } from "../services";
 import { useLanIndicators } from "../modules/lan/syncStatus";
-import { useUpdater } from "./updaterStore";
+import { dismissUpdateBanner, restartToUpdate, useUpdater } from "./updaterStore";
 import { HOME_ID, useModules } from "./registry";
 import { groupTitles, type ModuleGroup, type Status } from "../core/types";
 
@@ -86,7 +88,20 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
   const statuses = useAllStatuses();
   const lanInd = useLanIndicators();
   const updater = useUpdater();
-  const hasUpdate = updater.state.kind === "available";
+  const updateState = updater.state;
+  const updateReady = updateState.kind === "ready";
+  const updateRestarting = updateState.kind === "restarting";
+  const updateDownloading = updateState.kind === "downloading";
+  const updateAvailable = updateState.kind === "available";
+  const showReadyCard =
+    (updateReady && updater.dismissedVersion !== updateState.update.version) || updateRestarting;
+  const showDownloadingCard = updateDownloading;
+  const settingsDotColor =
+    updateReady || updateRestarting
+      ? "var(--ok)"
+      : updateAvailable || updateDownloading
+        ? "var(--accent)"
+        : undefined;
 
   const selectPage = (id: PageId) => {
     if (id !== current) onSelect(id);
@@ -188,12 +203,103 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
       </nav>
 
       <div className={`shrink-0 px-2 pb-3 pt-2 transition-opacity duration-fast ${settingsHit ? "" : "pointer-events-none opacity-30"}`}>
+        <AnimatePresence initial={false}>
+          {showReadyCard && (
+            <motion.div
+              key="upd-ready"
+              initial={{ opacity: 0, height: 0, y: 6 }}
+              animate={{ opacity: 1, height: "auto", y: 0 }}
+              exit={{ opacity: 0, height: 0, y: 6 }}
+              transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
+              style={{ overflow: "hidden" }}
+            >
+              <div className="sb-upd-card">
+                <div className="sb-upd-head">
+                  <button
+                    type="button"
+                    className="sb-upd-info"
+                    onClick={() => navigateToSettings("general")}
+                    title="前往设置查看更新详情"
+                  >
+                    <div className="sb-upd-title">
+                      <span className="sb-upd-pulse" />
+                      <span>
+                        v{updateState.kind === "ready" ? updateState.update.version : updateState.version} 已就绪
+                      </span>
+                    </div>
+                    <div className="sb-upd-sub">
+                      {updateRestarting ? "正在应用更新并重启…" : "新版本已自动下好"}
+                    </div>
+                  </button>
+                  {updateState.kind === "ready" && (
+                    <button
+                      type="button"
+                      className="sb-upd-close"
+                      title="稍后提醒"
+                      aria-label="稍后提醒"
+                      onClick={() => dismissUpdateBanner(updateState.update.version)}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={updateRestarting}
+                  className="sb-upd-btn"
+                  onClick={() => void restartToUpdate()}
+                >
+                  <RotateCw size={12} className={updateRestarting ? "lan-spin" : ""} />
+                  <span>{updateRestarting ? "正在重启更新…" : "重启更新"}</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {showDownloadingCard && updateState.kind === "downloading" && (
+            <motion.div
+              key="upd-dl"
+              initial={{ opacity: 0, height: 0, y: 6 }}
+              animate={{ opacity: 1, height: "auto", y: 0 }}
+              exit={{ opacity: 0, height: 0, y: 6 }}
+              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+              style={{ overflow: "hidden" }}
+            >
+              <button
+                type="button"
+                className="sb-upd-dl"
+                onClick={() => navigateToSettings("general")}
+                title="点击查看更新进度"
+              >
+                <div className="sb-upd-dl-row">
+                  <span className="sb-upd-dl-label">
+                    <Download size={11} className="shrink-0 text-accent" />
+                    <span className="truncate">自动更新 v{updateState.version}</span>
+                  </span>
+                  <span className="sb-upd-dl-pct">
+                    {updateState.percent != null ? `${updateState.percent}%` : "下载中"}
+                  </span>
+                </div>
+                <div className="sb-upd-bar">
+                  <div
+                    className="sb-upd-bar-fill"
+                    style={{
+                      width: updateState.percent != null ? `${Math.max(6, updateState.percent)}%` : "38%",
+                      animation: updateState.percent == null ? "xc-sweep 1.2s ease-in-out infinite" : undefined,
+                    }}
+                  />
+                </div>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <NavRow
           id="settings"
           label="设置"
           icon={Settings}
           highlighted={current === "settings"}
-          dotColor={hasUpdate ? "var(--accent)" : undefined}
+          dotColor={settingsDotColor}
           onSelect={selectPage}
         />
       </div>
