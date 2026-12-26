@@ -80,6 +80,21 @@ export interface TransferView {
   ts: number;
 }
 
+export const MOBILE_PEER_ID = "__mobile_web__";
+
+export interface MobileSessionView {
+  active: boolean;
+  token: string;
+  ip: string;
+  ips: string[];
+  port: number;
+  url: string;
+  qr_svg: string;
+  connected: boolean;
+  client_label: string | null;
+  last_seen_ts: number;
+}
+
 export interface LanStateView {
   self_info: SelfInfo;
   config: LanConfig;
@@ -87,6 +102,7 @@ export interface LanStateView {
   pending_pairs: PairRequestView[];
   transfers: TransferView[];
   last_sync?: SyncSummary | null;
+  mobile?: MobileSessionView;
 }
 
 export const lanApi = {
@@ -119,6 +135,10 @@ export const lanApi = {
   openFile: (transferId: string) => invoke<void>("lan_open_transfer_file", { transferId }),
   revealFile: (transferId: string) => invoke<void>("lan_reveal_transfer_file", { transferId }),
   clearTransfers: () => invoke<void>("lan_clear_transfers"),
+  mobileStatus: () => invoke<MobileSessionView>("lan_mobile_status"),
+  mobileStart: (ip?: string) => invoke<MobileSessionView>("lan_mobile_start", { ip: ip ?? null }),
+  mobileRefresh: () => invoke<MobileSessionView>("lan_mobile_refresh"),
+  mobileStop: () => invoke<MobileSessionView>("lan_mobile_stop"),
 };
 
 export function useLanState() {

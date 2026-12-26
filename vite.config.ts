@@ -149,6 +149,18 @@ function devPreviewMock(): Plugin {
       configs_merged: 1,
       ts: now - 90000,
     },
+    mobile: {
+      active: false,
+      token: "",
+      ip: "192.168.0.102",
+      ips: ["192.168.0.102"],
+      port: 45822,
+      url: "",
+      qr_svg: "",
+      connected: false,
+      client_label: null,
+      last_seen_ts: 0,
+    },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: function () {} };
   window.__TAURI_INTERNALS__ = {
@@ -161,6 +173,27 @@ function devPreviewMock(): Plugin {
     unregisterCallback: function (id) { delete cbs[id]; },
     invoke: async function (cmd, args) {
       if (cmd === "lan_state") return lanState;
+      if (cmd === "lan_mobile_status") return lanState.mobile;
+      if (cmd === "lan_mobile_start" || cmd === "lan_mobile_refresh") {
+        const tok = "demo8k3p9v2x";
+        lanState.mobile = {
+          active: true,
+          token: tok,
+          ip: "192.168.0.102",
+          ips: ["192.168.0.102"],
+          port: 45822,
+          url: "http://192.168.0.102:45822/m?t=" + tok,
+          qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><rect x="1" y="1" width="6" height="6" fill="#111"/><rect x="2" y="2" width="4" height="4" fill="#fff"/><rect x="3" y="3" width="2" height="2" fill="#111"/><rect x="14" y="1" width="6" height="6" fill="#111"/><rect x="15" y="2" width="4" height="4" fill="#fff"/><rect x="16" y="3" width="2" height="2" fill="#111"/><rect x="1" y="14" width="6" height="6" fill="#111"/><rect x="2" y="15" width="4" height="4" fill="#fff"/><rect x="3" y="16" width="2" height="2" fill="#111"/><rect x="9" y="9" width="3" height="3" fill="#111"/><rect x="13" y="13" width="3" height="3" fill="#111"/><rect x="9" y="15" width="2" height="4" fill="#111"/></svg>',
+          connected: false,
+          client_label: null,
+          last_seen_ts: 0,
+        };
+        return lanState.mobile;
+      }
+      if (cmd === "lan_mobile_stop") {
+        lanState.mobile = { ...lanState.mobile, active: false, token: "", url: "", qr_svg: "", connected: false };
+        return lanState.mobile;
+      }
       if (cmd === "lan_update_config" && args && args.config) {
         lanState.config = { ...lanState.config, ...args.config };
         return { ...lanState };
@@ -210,8 +243,10 @@ function devPreviewMock(): Plugin {
         };
       }
       if (cmd === "subs_rates") return { ts: now, rates: { CNY: 1, USD: 0.1379, EUR: 0.128, GBP: 0.108, JPY: 21.3, HKD: 1.07 } };
-      if (cmd === "fx_prefs_get") return { from: "USD", to: "CNY", amount: 100, range: "1m" };
-      if (cmd === "fx_rate") return { rate: 7.2485, date: "2026-12-25" };
+      if (cmd === "fx_prefs_get") return { from: "CNY", to: "JPY", amount: 1000, range: "1m" };
+      if (cmd === "fx_cache_get") return { table_ts: now, table_date: "2026-12-26", rates: { USD: 1, CNY: 7.25, JPY: 156.4, HKD: 7.78, EUR: 0.92, GBP: 0.79, KRW: 1430, SGD: 1.35, TWD: 32.6, AUD: 1.59, CAD: 1.43, THB: 34.2 }, history: {} };
+      if (cmd === "fx_table_refresh") return { ts: now, date: "2026-12-26", rates: { USD: 1, CNY: 7.25, JPY: 156.4, HKD: 7.78, EUR: 0.92, GBP: 0.79, KRW: 1430, SGD: 1.35, TWD: 32.6, AUD: 1.59, CAD: 1.43, THB: 34.2 } };
+      if (cmd === "fx_rate") return { rate: 21.57, date: "2026-12-26" };
       if (cmd === "fx_history") {
         const pts = [];
         for (let i = 29; i >= 0; i--) {

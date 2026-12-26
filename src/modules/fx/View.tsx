@@ -28,6 +28,17 @@ interface Rate {
 /** 显示中的汇率带上它属于哪一对货币，换币种时不会拿错 */
 type PairRate = Rate & { pair: string };
 type Point = [string, number];
+interface FxTable {
+  ts: number;
+  date: string;
+  rates: Record<string, number>;
+}
+interface FxCacheSnapshot {
+  table_ts: number;
+  table_date: string;
+  rates: Record<string, number>;
+  history: Record<string, { ts: number; points: Point[] }>;
+}
 
 /** 常用货币：中文名 + 旗帜（数据源都有这些币种的汇率和几十年的历史） */
 const CURRENCIES: Record<string, [string, string]> = {
@@ -106,11 +117,38 @@ function CurrencyBadge({ code, size = "md" }: { code: string; size?: "sm" | "md"
   );
 }
 
-// 页面重新挂载时先显示上次的数据（DESIGN.md §8.1）；走势只放内存，最多 24 组
+// 页面重新挂载时先显示上次的数据（DESIGN.md §8.1）；全币种表与走势均落盘在 cache/fx_cache.json
 let cachedPrefs: Prefs | null = null;
-const rateCache = new Map<string, Rate>();
+let cachedTable: FxTable = {
+  ts: 0,
+  date: "",
+  rates: {
+    USD: 1, CNY: 7.25, HKD: 7.78, EUR: 0.92, JPY: 156, GBP: 0.79, KRW: 1430, SGD: 1.35, TWD: 32.6, MOP: 8.01,
+    AUD: 1.59, NZD: 1.75, CAD: 1.43, CHF: 0.89, SEK: 10.9, NOK: 11.2, DKK: 7.05, MYR: 4.48, THB: 34.2, VND: 25400,
+    IDR: 16100, PHP: 58.2, INR: 85.2, AED: 3.6725, SAR: 3.75, QAR: 3.64, ILS: 3.65, TRY: 35.2, RUB: 99, BRL: 6.1,
+    MXN: 20.2, ZAR: 18.4, PLN: 4.08, CZK: 24, HUF: 392, KZT: 520, PKR: 278, EGP: 50.5, ARS: 1020, CLP: 985,
+  },
+};
 const histCache = new Map<string, { at: number; points: Point[] }>();
 const HIST_TTL = 6 * 3600_000;
+
+function calcFromTable(table: FxTable, from: string, to: string): PairRate | null {
+  if (from === to) return { pair: `${from}-${to}`, rate: 1, date: table.date };
+  const rf = table.rates[from];
+  const rt = table.rates[to];
+  if (rf > 0 && rt > 0) return { pair: `${from}-${to}`, rate: rt / rf, date: table.date };
+  return null;
+}
+
+function hydrateHistory(history: Record<string, { ts: number; points: Point[] }> | undefined) {
+  if (!history) return;
+  for (const [k, v] of Object.entries(history)) {
+    if (Array.isArray(v?.points) && v.points.length > 1) {
+      const prev = histCache.get(k);
+      if (!prev || v.ts >= prev.at) histCache.set(k, { at: v.ts, points: v.points });
+    }
+  }
+}
 
 /** 「2万」「20k」「1,234.5」都认 */
 function parseAmount(s: string): number | null {
@@ -141,11 +179,8 @@ function day(d: string, withYear = false) {
 export default function FxView({ module }: { module: ModuleDef }) {
   const [prefs, setPrefsState] = useState<Prefs>(cachedPrefs ?? DEFAULT);
   const pair = `${prefs.from}-${prefs.to}`;
-  const [shown, setShown] = useState<PairRate | null>(() => {
-    const c = rateCache.get(pair);
-    return c ? { ...c, pair } : null;
-  });
-  const rate = shown?.pair === pair ? shown : null;
+  const [table, setTable] = useState<FxTable>(cachedTable);
+  const [cacheSeq, setCacheSeq] = useState(0);
   const [rateErr, setRateErr] = useState("");
   const [stale, setStale] = useState(false);
   const [loadingRate, setLoadingRate] = useState(false);
@@ -184,36 +219,19 @@ export default function FxView({ module }: { module: ModuleDef }) {
     saveTimer.current = setTimeout(() => void invoke("fx_prefs_set", { prefs: p }).catch(() => {}), 400);
   };
 
-  useEffect(() => {
-    if (cachedPrefs) return;
-    invoke<Prefs | null>("fx_prefs_get")
-      .then((p) => {
-        // 旧版（月薪 / 年薪列表）的偏好不认，直接用默认
-        if (p && CURRENCIES[p.from] && CURRENCIES[p.to]) {
-          const v = { ...DEFAULT, ...p };
-          cachedPrefs = v;
-          setPrefsState(v);
-          if (v.last && !rateCache.has(v.last.pair)) setShown({ pair: v.last.pair, rate: v.last.rate, date: v.last.date });
-        } else cachedPrefs = DEFAULT;
-      })
-      .catch(() => {})
-      .finally(() => setReady(true));
-  }, []);
-
-  async function loadRate() {
-    const key = pair;
+  async function refreshTable(force = false) {
     setLoadingRate(true);
     try {
-      const r = await invoke<Rate>("fx_rate", { from: prefs.from, to: prefs.to });
-      rateCache.set(key, r);
-      if (key !== `${cachedPrefs?.from}-${cachedPrefs?.to}`) return;
-      setShown({ ...r, pair: key });
-      setRateErr("");
-      setStale(false);
-      if (cachedPrefs) setPrefs({ ...cachedPrefs, last: { pair: key, rate: r.rate, date: r.date } });
+      const tbl = await invoke<FxTable>("fx_table_refresh", { force });
+      if (tbl?.rates && Object.keys(tbl.rates).length > 0) {
+        cachedTable = tbl;
+        setTable(tbl);
+        setRateErr("");
+        setStale(false);
+      }
     } catch (e) {
-      if (key !== `${cachedPrefs?.from}-${cachedPrefs?.to}`) return;
-      setRateErr(String(e));
+      // 有本地基准汇率时不显示刺眼错误，只在完全没数据时提示
+      if (cachedTable.ts === 0) setRateErr(String(e));
       setStale(true);
     } finally {
       setLoadingRate(false);
@@ -221,12 +239,41 @@ export default function FxView({ module }: { module: ModuleDef }) {
   }
 
   useEffect(() => {
-    if (!ready) return;
-    const c = rateCache.get(pair);
-    if (c) setShown({ ...c, pair });
-    void loadRate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pair, ready]);
+    let alive = true;
+    // 1. 立即同步加载磁盘持久化缓存（<1ms）与偏好，做到首帧秒出数字与走势
+    Promise.all([
+      cachedPrefs ? Promise.resolve(cachedPrefs) : invoke<Prefs | null>("fx_prefs_get").catch(() => null),
+      invoke<FxCacheSnapshot>("fx_cache_get").catch(() => null),
+    ]).then(([p, snap]) => {
+      if (!alive) return;
+      if (p && CURRENCIES[p.from] && CURRENCIES[p.to]) {
+        const v = { ...DEFAULT, ...p };
+        cachedPrefs = v;
+        setPrefsState(v);
+      } else if (!cachedPrefs) {
+        cachedPrefs = DEFAULT;
+      }
+      if (snap?.rates && Object.keys(snap.rates).length > 0) {
+        cachedTable = { ts: snap.table_ts, date: snap.table_date, rates: snap.rates };
+        setTable(cachedTable);
+      }
+      hydrateHistory(snap?.history);
+      setCacheSeq((n) => n + 1);
+      setReady(true);
+      // 2. 后台静默无缝刷新最新全币种汇率表（30 分钟内直接命中本地不发网络）
+      void refreshTable(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const rate: PairRate | null = useMemo(() => {
+    const fromTable = calcFromTable(table, prefs.from, prefs.to);
+    if (fromTable) return fromTable;
+    if (prefs.last && prefs.last.pair === pair) return { pair, rate: prefs.last.rate, date: prefs.last.date };
+    return null;
+  }, [table, prefs.from, prefs.to, prefs.last, pair]);
 
   const r = rate?.rate ?? NaN;
   const fromAmount = prefs.amount;
@@ -235,10 +282,6 @@ export default function FxView({ module }: { module: ModuleDef }) {
   function swap() {
     setEditing(null);
     const next = { ...prefs, from: prefs.to, to: prefs.from, amount: isFinite(toAmount) ? Math.round(toAmount * 100) / 100 : prefs.amount };
-    // 对调后先用倒数顶上，接口回来再换成准确值
-    const np = `${next.from}-${next.to}`;
-    const inv = rateCache.get(np) ?? (rate ? { rate: 1 / rate.rate, date: rate.date } : null);
-    if (inv) setShown({ ...inv, pair: np });
     setPrefs(next);
   }
 
@@ -326,22 +369,23 @@ export default function FxView({ module }: { module: ModuleDef }) {
           <span style={{ color: "var(--fail)" }}>没拿到汇率：{rateErr}</span>
         ) : (
           <>
-            {rate && <span>{stale ? `暂时连不上，用的是 ${day(rate.date)} 的汇率` : `${day(rate.date)} 更新`}</span>}
-            <span>来源 Frankfurter</span>
+            {rate?.date ? (
+              <span>{stale ? `离线使用 ${day(rate.date)} 缓存汇率` : `${day(rate.date)} 参考汇率`}</span>
+            ) : (
+              <span>本地实时换算</span>
+            )}
           </>
         )}
-        {(stale || rateErr) && (
-          <button
-            type="button"
-            onClick={() => void loadRate()}
-            disabled={loadingRate}
-            aria-label="重新获取"
-            title="重新获取"
-            className="-ml-[4px] flex h-[24px] w-[24px] items-center justify-center rounded-full text-text-2 hover:bg-fill-selected"
-          >
-            <RotateCw size={13} className={loadingRate ? "animate-spin" : ""} />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => void refreshTable(true)}
+          disabled={loadingRate}
+          aria-label="刷新汇率"
+          title="手动刷新汇率"
+          className="-ml-[4px] flex h-[24px] w-[24px] items-center justify-center rounded-full text-text-3 hover:bg-fill-selected hover:text-text-2"
+        >
+          <RotateCw size={12.5} className={loadingRate ? "animate-spin" : ""} />
+        </button>
       </div>
       </div>
       <div className="relative flex min-w-0 flex-col gap-[8px]">
@@ -368,7 +412,7 @@ export default function FxView({ module }: { module: ModuleDef }) {
     <PageLayout title={module.title}>
       <div ref={rootRef} className="flex flex-col gap-[48px]">
         {converter}
-        <Trend from={prefs.from} to={prefs.to} range={prefs.range} onRange={(range) => setPrefs({ ...prefs, range })} ready={ready} />
+        <Trend from={prefs.from} to={prefs.to} range={prefs.range} onRange={(range) => setPrefs({ ...prefs, range })} ready={ready} cacheSeq={cacheSeq} />
       </div>
     </PageLayout>
   );
@@ -394,14 +438,19 @@ function CurrencyPicker({ value, onPick }: { value: string; onPick: (c: string) 
       const t = e.target as Node;
       if (!ref.current?.contains(t) && !panelRef.current?.contains(t)) setOpen(false);
     };
+    const onScroll = (e: Event) => {
+      // 在币种下拉列表内部滚动时绝对不能关闭弹层，只有外部页面滚动才收起
+      if (panelRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
     const close = () => setOpen(false);
     window.addEventListener("pointerdown", down);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("pointerdown", down);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [open]);
 
@@ -476,56 +525,72 @@ function CurrencyPicker({ value, onPick }: { value: string; onPick: (c: string) 
   );
 }
 
-/** 走势：涨跌幅 + 时间范围 + 折线面积图。换范围时旧图淡出新图淡入，高度固定不跳。 */
-function Trend({ from, to, range, onRange, ready }: { from: string; to: string; range: Range; onRange: (r: Range) => void; ready: boolean }) {
+/** 走势：优先秒出本地/反向/长周期切片缓存，后台无缝刷新不置灰闪烁。 */
+function Trend({ from, to, range, onRange, ready, cacheSeq }: { from: string; to: string; range: Range; onRange: (r: Range) => void; ready: boolean; cacheSeq: number }) {
   const key = `${from}-${to}-${range}`;
-  const fresh = (k: string) => {
+  const lookup = (k: string): { points: Point[]; fresh: boolean } | null => {
+    const now = Date.now();
     const c = histCache.get(k);
-    if (c && Date.now() - c.at < HIST_TTL) return c.points;
-    // 对调过的那一对已经有走势：取倒数就是，不用再等网络
+    if (c && c.points.length > 1) return { points: c.points, fresh: now - c.at < HIST_TTL };
     const [f, t, rg] = k.split("-");
     const inv = histCache.get(`${t}-${f}-${rg}`);
-    return inv && Date.now() - inv.at < HIST_TTL ? inv.points.map(([d, v]) => [d, 1 / v] as Point) : null;
+    if (inv && inv.points.length > 1) {
+      return { points: inv.points.map(([d, v]) => [d, 1 / v] as Point), fresh: now - inv.at < HIST_TTL };
+    }
+    // 1w / 1m 可直接从已缓存的 1y 曲线切片秒出
+    if (rg === "1w" || rg === "1m") {
+      const days = rg === "1w" ? 7 : 31;
+      const d0 = new Date(now - days * 86400_000);
+      const cut = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`;
+      const yDirect = histCache.get(`${f}-${t}-1y`);
+      if (yDirect) {
+        const sliced = yDirect.points.filter(([d]) => d >= cut);
+        if (sliced.length > 1) return { points: sliced, fresh: now - yDirect.at < HIST_TTL };
+      }
+      const yInv = histCache.get(`${t}-${f}-1y`);
+      if (yInv) {
+        const sliced = yInv.points.filter(([d]) => d >= cut).map(([d, v]) => [d, 1 / v] as Point);
+        if (sliced.length > 1) return { points: sliced, fresh: now - yInv.at < HIST_TTL };
+      }
+    }
+    return null;
   };
-  const [points, setPoints] = useState<Point[] | null>(() => fresh(key));
+  const [points, setPoints] = useState<Point[] | null>(() => lookup(key)?.points ?? null);
   const [shownKey, setShownKey] = useState(key);
   const [err, setErr] = useState("");
-  const [loading, setLoading] = useState(false);
   const seq = useRef(0);
 
-  async function load(k: string) {
+  async function load(k: string, force = false) {
     const my = ++seq.current;
-    const c = fresh(k);
-    if (c) {
-      setPoints(c);
+    const hit = lookup(k);
+    if (hit) {
+      setPoints(hit.points);
       setShownKey(k);
       setErr("");
-      setLoading(false);
-      return;
+      if (hit.fresh && !force) return;
     }
-    setLoading(true);
     setErr("");
     try {
-      const p = await invoke<Point[]>("fx_history", { from, to, range });
-      histCache.set(k, { at: Date.now(), points: p });
-      while (histCache.size > 24) histCache.delete(histCache.keys().next().value as string);
+      const p = await invoke<Point[]>("fx_history", { from, to, range, force });
+      if (p.length > 1) {
+        histCache.set(k, { at: Date.now(), points: p });
+        while (histCache.size > 48) histCache.delete(histCache.keys().next().value as string);
+      }
       if (my !== seq.current) return;
       setPoints(p);
       setShownKey(k);
     } catch (e) {
-      if (my === seq.current) setErr(String(e));
-    } finally {
-      if (my === seq.current) setLoading(false);
+      if (my === seq.current && !hit) setErr(String(e));
     }
   }
 
   useEffect(() => {
     if (ready && from !== to) void load(key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, ready]);
+  }, [key, ready, cacheSeq]);
 
   const pairChanged = !shownKey.startsWith(`${from}-${to}-`);
-  // 新范围还在加载时，图上仍是上一个范围的数据：文字和刻度按它实际的范围标，不张冠李戴
+  // 新范围还在后台静默拉取时，图上保持原样不置灰、不闪烁
   const shownRange = (shownKey.split("-")[2] ?? range) as Range;
   const pts = points && !pairChanged ? points : null;
   const first = pts?.[0]?.[1];
@@ -554,7 +619,7 @@ function Trend({ from, to, range, onRange, ready }: { from: string; to: string; 
               <span className="text-text-3">{RANGES.find((x) => x.value === shownRange)?.long}</span>
             </>
           ) : (
-            <span className="text-text-3">{err ? "" : "正在获取走势"}</span>
+            <span className="text-text-3">{err ? "" : ""}</span>
           )}
         </div>
         <Segmented size="sm" items={RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={onRange} />
@@ -566,7 +631,7 @@ function Trend({ from, to, range, onRange, ready }: { from: string; to: string; 
               key={shownKey}
               className="absolute inset-0"
               initial={{ opacity: 0 }}
-              animate={{ opacity: loading ? 0.45 : 1 }}
+              animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: reduced() ? 0 : 0.24, ease: EASE }}
             >
@@ -584,7 +649,7 @@ function Trend({ from, to, range, onRange, ready }: { from: string; to: string; 
               {err ? (
                 <span className="flex items-center gap-[8px] text-body" style={{ color: "var(--fail)" }}>
                   没拿到走势：{err}
-                  <button type="button" onClick={() => void load(key)} className="rounded-full px-[8px] py-[2px] text-accent hover:bg-fill-selected">
+                  <button type="button" onClick={() => void load(key, true)} className="rounded-full px-[8px] py-[2px] text-accent hover:bg-fill-selected">
                     重试
                   </button>
                 </span>

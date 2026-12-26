@@ -3,7 +3,7 @@ mod services;
 use std::sync::Mutex;
 
 use services::storage::{self, Db, Paths};
-use services::{accounts, ask, bili, cache_protocol, collector, data_admin, douyin, lan, license, modules, monitor, netwatch, retention, scripts, subs, ledger, youtube, ytdlp};
+use services::{accounts, ask, bili, cache_protocol, collector, data_admin, douyin, lan, lan_web, license, modules, monitor, netwatch, retention, scripts, subs, ledger, youtube, ytdlp};
 use tauri::{
     image::Image,
     menu::{MenuBuilder, MenuItemBuilder},
@@ -136,6 +136,8 @@ pub fn run() {
             services::imgtool::imgtool_save,
             services::imgtool::imgtool_copy,
             services::imgtool::imgtool_clear,
+            services::fx::fx_cache_get,
+            services::fx::fx_table_refresh,
             services::fx::fx_rate,
             services::fx::fx_history,
             services::fx::fx_prefs_get,
@@ -217,6 +219,10 @@ pub fn run() {
             lan::lan_open_transfer_file,
             lan::lan_reveal_transfer_file,
             lan::lan_clear_transfers,
+            lan_web::lan_mobile_status,
+            lan_web::lan_mobile_start,
+            lan_web::lan_mobile_refresh,
+            lan_web::lan_mobile_stop,
         ])
         .setup(|app| {
             init_data(app.handle())?;

@@ -39,7 +39,7 @@ const MAX_TRANSFERS: usize = 100;
 const MAX_PREVIEW_BYTES: u64 = 15 * 1024 * 1024;
 const MAX_PREVIEWS: usize = 30;
 
-fn is_image_name(name: &str) -> bool {
+pub(crate) fn is_image_name(name: &str) -> bool {
     matches!(
         Path::new(name)
             .extension()
@@ -97,7 +97,7 @@ fn save_preview_from_bytes(paths: &Paths, tid: &str, name: &str, bytes: &[u8]) -
     Some(dest.to_string_lossy().into_owned())
 }
 
-fn save_preview_from_file(paths: &Paths, tid: &str, name: &str, src: &Path) -> Option<String> {
+pub(crate) fn save_preview_from_file(paths: &Paths, tid: &str, name: &str, src: &Path) -> Option<String> {
     if !is_image_name(name) {
         return None;
     }
@@ -137,7 +137,7 @@ fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
-fn random_hex(len: usize) -> String {
+pub(crate) fn random_hex(len: usize) -> String {
     let mut buf = vec![0u8; len];
     let _ = getrandom::fill(&mut buf);
     hex_encode(&buf)
@@ -161,12 +161,12 @@ fn pairing_code(pk_a: &str, pk_b: &str, challenge: &str) -> String {
     format!("{n:06}")
 }
 
-fn is_lan_ipv4(ip: Ipv4Addr) -> bool {
+pub(crate) fn is_lan_ipv4(ip: Ipv4Addr) -> bool {
     let [a, b, _, _] = ip.octets();
     a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
 }
 
-fn primary_local_ip() -> Option<String> {
+pub(crate) fn primary_local_ip() -> Option<String> {
     // macOS：直接读物理网卡（en0/en1…），完全避开 Clash TUN 的 198.18.x.x 虚拟地址
     #[cfg(target_os = "macos")]
     for iface in ["en0", "en1", "en2", "en3", "en4", "en5"] {
@@ -214,7 +214,7 @@ fn default_device_name() -> String {
     format!("Any-{}", current_os())
 }
 
-fn sanitize_filename(raw: &str) -> String {
+pub(crate) fn sanitize_filename(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("file").trim();
     let cleaned: String = base
         .chars()
@@ -236,7 +236,7 @@ fn sanitize_filename(raw: &str) -> String {
     }
 }
 
-fn unique_dest(dir: &Path, filename: &str) -> PathBuf {
+pub(crate) fn unique_dest(dir: &Path, filename: &str) -> PathBuf {
     let clean = sanitize_filename(filename);
     let candidate = dir.join(&clean);
     if !candidate.exists() {
@@ -447,6 +447,7 @@ pub struct LanStateView {
     pub pending_pairs: Vec<PairRequestView>,
     pub transfers: Vec<TransferView>,
     pub last_sync: Option<SyncSummary>,
+    pub mobile: super::lan_web::MobileSessionView,
 }
 
 // ---------- 协议消息 ----------
@@ -544,6 +545,7 @@ struct Inner {
     last_sync: Option<SyncSummary>,
     last_auto_sync_ms: HashMap<String, i64>,
     data_change_seq: u64,
+    mobile: super::lan_web::MobileSession,
 }
 
 impl Default for Inner {
@@ -563,12 +565,95 @@ impl Default for Inner {
             last_sync: None,
             last_auto_sync_ms: HashMap::new(),
             data_change_seq: 0,
+            mobile: super::lan_web::MobileSession::default(),
         }
     }
 }
 
 #[derive(Clone, Default)]
 pub struct LanState(Arc<Mutex<Inner>>);
+
+impl LanState {
+    pub(crate) fn mobile_view(&self) -> super::lan_web::MobileSessionView {
+        let inner = self.0.lock().unwrap();
+        super::lan_web::build_mobile_view(&inner.mobile, inner.port)
+    }
+
+    pub(crate) fn mobile_start(&self, selected_ip: Option<String>) -> super::lan_web::MobileSessionView {
+        let mut inner = self.0.lock().unwrap();
+        if let Some(ip) = selected_ip.filter(|s| !s.trim().is_empty()) {
+            inner.mobile.selected_ip = Some(ip);
+        }
+        if !inner.mobile.active || inner.mobile.token.is_empty() {
+            inner.mobile.active = true;
+            inner.mobile.token = random_hex(6);
+            inner.mobile.client_label = None;
+            inner.mobile.last_seen_ts = 0;
+        }
+        super::lan_web::build_mobile_view(&inner.mobile, inner.port)
+    }
+
+    pub(crate) fn mobile_refresh(&self) -> super::lan_web::MobileSessionView {
+        let mut inner = self.0.lock().unwrap();
+        inner.mobile.active = true;
+        inner.mobile.token = random_hex(6);
+        inner.mobile.client_label = None;
+        inner.mobile.last_seen_ts = 0;
+        super::lan_web::build_mobile_view(&inner.mobile, inner.port)
+    }
+
+    pub(crate) fn mobile_stop(&self) -> super::lan_web::MobileSessionView {
+        let mut inner = self.0.lock().unwrap();
+        inner.mobile.active = false;
+        inner.mobile.token.clear();
+        inner.mobile.client_label = None;
+        inner.mobile.last_seen_ts = 0;
+        super::lan_web::build_mobile_view(&inner.mobile, inner.port)
+    }
+
+    pub(crate) fn verify_mobile_token(&self, token: &str) -> bool {
+        let inner = self.0.lock().unwrap();
+        inner.mobile.active && !inner.mobile.token.is_empty() && inner.mobile.token == token
+    }
+
+    /// 更新手机最近活跃时间；若连接状态或设备标识发生变化返回 true 以触发前端刷新。
+    pub(crate) fn touch_mobile_client(&self, label: &str) -> bool {
+        let mut inner = self.0.lock().unwrap();
+        let now = now_ms();
+        let was_connected = inner.mobile.last_seen_ts > 0
+            && now - inner.mobile.last_seen_ts <= super::lan_web::MOBILE_CONNECTED_TTL_MS;
+        let label_changed = inner.mobile.client_label.as_deref() != Some(label);
+        inner.mobile.last_seen_ts = now;
+        inner.mobile.client_label = Some(label.to_string());
+        !was_connected || label_changed
+    }
+
+    pub(crate) fn mobile_feed_snapshot(&self) -> (String, Vec<TransferView>) {
+        let inner = self.0.lock().unwrap();
+        let items = inner
+            .transfers
+            .iter()
+            .filter(|t| t.peer_id == super::lan_web::MOBILE_PEER_ID)
+            .cloned()
+            .collect();
+        (inner.config.device_name.clone(), items)
+    }
+
+    pub(crate) fn effective_save_dir_copy(&self) -> PathBuf {
+        let inner = self.0.lock().unwrap();
+        effective_save_dir(&inner)
+    }
+
+    pub(crate) fn mobile_file_path(&self, transfer_id: &str) -> Option<(PathBuf, String)> {
+        let inner = self.0.lock().unwrap();
+        let item = inner
+            .transfers
+            .iter()
+            .find(|t| t.id == transfer_id && t.peer_id == super::lan_web::MOBILE_PEER_ID)?;
+        let path = item.path.as_ref().or(item.preview_path.as_ref())?;
+        Some((PathBuf::from(path), item.name.clone()))
+    }
+}
 
 // ---------- 文件读写 ----------
 
@@ -736,6 +821,8 @@ fn build_state_view(inner: &Inner) -> LanStateView {
     let mut pending_pairs: Vec<PairRequestView> = inner.pending_pairs.values().map(|(v, _)| v.clone()).collect();
     pending_pairs.sort_by(|a, b| b.created_ts.cmp(&a.created_ts));
 
+    let mobile = super::lan_web::build_mobile_view(&inner.mobile, inner.port);
+
     LanStateView {
         self_info,
         config: inner.config.clone(),
@@ -743,14 +830,15 @@ fn build_state_view(inner: &Inner) -> LanStateView {
         pending_pairs,
         transfers: inner.transfers.clone(),
         last_sync: inner.last_sync.clone(),
+        mobile,
     }
 }
 
-fn emit_peers<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn emit_peers<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit("lan-peers-changed", ());
 }
 
-fn upsert_transfer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, item: TransferView, force_emit: bool) {
+pub(crate) fn upsert_transfer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, item: TransferView, force_emit: bool) {
     let should_emit = {
         let mut inner = lan.0.lock().unwrap();
         if let Some(existing) = inner.transfers.iter_mut().find(|t| t.id == item.id) {
@@ -1043,6 +1131,13 @@ async fn run_discovery<R: Runtime>(app: AppHandle<R>, lan: LanState, tcp_port: u
 // ---------- 服务端连接处理 ----------
 
 async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream: TcpStream, addr: SocketAddr) -> Result<(), String> {
+    // 同端口分流：首字节为 '{' 走 Any-to-Any JSON 协议，其余 HTTP 请求走手机扫码快传服务
+    let mut peek = [0u8; 1];
+    if let Ok(1) = tokio::time::timeout(Duration::from_secs(5), stream.peek(&mut peek)).await.unwrap_or(Ok(0)) {
+        if peek[0] != b'{' {
+            return super::lan_web::handle_http(app, lan, stream, addr).await;
+        }
+    }
     let _ = stream.set_nodelay(true);
     let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
     let hdr: WireHeader = read_json_line(&mut reader).await?;
@@ -1922,6 +2017,38 @@ pub async fn lan_send_text(app: AppHandle, lan: State<'_, LanState>, peer_id: St
     if text.trim().is_empty() {
         return Err("不能发送空文本".into());
     }
+    if peer_id == super::lan_web::MOBILE_PEER_ID {
+        let peer_name = {
+            let inner = lan.0.lock().unwrap();
+            if !inner.mobile.active {
+                return Err("请先开启手机扫码快传".into());
+            }
+            inner.mobile.client_label.clone().unwrap_or_else(|| "手机浏览器".into())
+        };
+        let tid = random_hex(8);
+        let preview: String = text.chars().take(48).collect();
+        let size = text.len() as u64;
+        let item = TransferView {
+            id: tid,
+            direction: "send".into(),
+            kind: "text".into(),
+            peer_id,
+            peer_name,
+            name: preview,
+            text: Some(text),
+            path: None,
+            preview_path: None,
+            is_image: false,
+            size,
+            transferred: size,
+            speed_bps: None,
+            status: "done".into(),
+            error: None,
+            ts: now_ms(),
+        };
+        upsert_transfer(&app, &lan, item.clone(), true);
+        return Ok(item);
+    }
     let (ip, port, peer_name, _pk, _trusted) = peer_endpoint(&lan, &peer_id)?;
     let (id, self_name, self_port) = {
         let inner = lan.0.lock().unwrap();
@@ -2041,6 +2168,50 @@ async fn send_one_bytes<R: Runtime>(
     raw_name: &str,
     bytes: Vec<u8>,
 ) -> Result<TransferView, String> {
+    if peer_id == super::lan_web::MOBILE_PEER_ID {
+        let peer_name = {
+            let inner = lan.0.lock().unwrap();
+            if !inner.mobile.active {
+                return Err("请先开启手机扫码快传".into());
+            }
+            inner.mobile.client_label.clone().unwrap_or_else(|| "手机浏览器".into())
+        };
+        let file_name = sanitize_filename(raw_name);
+        let size = bytes.len() as u64;
+        let tid = random_hex(8);
+        let paths = app.state::<Paths>();
+        let out_dir = paths.cache.join("lan_mobile_out");
+        std::fs::create_dir_all(&out_dir).map_err(|e| format!("无法准备缓存目录：{e}"))?;
+        let saved_path = out_dir.join(format!("{tid}_{file_name}"));
+        std::fs::write(&saved_path, &bytes).map_err(|e| format!("写入发送缓存失败：{e}"))?;
+        super::lan_web::prune_outbound_cache(&out_dir);
+        let is_img = is_image_name(&file_name);
+        let preview_path = if is_img {
+            save_preview_from_bytes(&paths, &tid, &file_name, &bytes)
+        } else {
+            None
+        };
+        let item = TransferView {
+            id: tid,
+            direction: "send".into(),
+            kind: "file".into(),
+            peer_id: peer_id.to_string(),
+            peer_name,
+            name: file_name,
+            text: None,
+            path: Some(saved_path.to_string_lossy().into_owned()),
+            preview_path,
+            is_image: is_img,
+            size,
+            transferred: size,
+            speed_bps: None,
+            status: "done".into(),
+            error: None,
+            ts: now_ms(),
+        };
+        upsert_transfer(app, lan, item.clone(), true);
+        return Ok(item);
+    }
     let (ip, port, peer_name, _pk, _trusted) = peer_endpoint(lan, peer_id)?;
     let (id, self_name, self_port) = {
         let inner = lan.0.lock().unwrap();
@@ -2172,6 +2343,49 @@ async fn send_one_bytes<R: Runtime>(
 }
 
 async fn send_one_file<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: &str, path: &Path) -> Result<TransferView, String> {
+    if peer_id == super::lan_web::MOBILE_PEER_ID {
+        let peer_name = {
+            let inner = lan.0.lock().unwrap();
+            if !inner.mobile.active {
+                return Err("请先开启手机扫码快传".into());
+            }
+            inner.mobile.client_label.clone().unwrap_or_else(|| "手机浏览器".into())
+        };
+        let meta = tokio::fs::metadata(path).await.map_err(|e| format!("无法读取文件：{e}"))?;
+        if !meta.is_file() {
+            return Err("只能发送单个文件".into());
+        }
+        let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file").to_string();
+        let size = meta.len();
+        let tid = random_hex(8);
+        let is_img = is_image_name(&file_name);
+        let preview_path = if is_img {
+            let paths = app.state::<Paths>();
+            save_preview_from_file(&paths, &tid, &file_name, path)
+        } else {
+            None
+        };
+        let item = TransferView {
+            id: tid,
+            direction: "send".into(),
+            kind: "file".into(),
+            peer_id: peer_id.to_string(),
+            peer_name,
+            name: file_name,
+            text: None,
+            path: Some(path.to_string_lossy().into_owned()),
+            preview_path,
+            is_image: is_img,
+            size,
+            transferred: size,
+            speed_bps: None,
+            status: "done".into(),
+            error: None,
+            ts: now_ms(),
+        };
+        upsert_transfer(app, lan, item.clone(), true);
+        return Ok(item);
+    }
     let (ip, port, peer_name, _pk, _trusted) = peer_endpoint(lan, peer_id)?;
     let (id, self_name, self_port) = {
         let inner = lan.0.lock().unwrap();

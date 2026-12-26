@@ -14,9 +14,13 @@ import {
   Laptop,
   Monitor,
   Paperclip,
+  Power,
+  QrCode,
   Radio,
+  RefreshCw,
   Settings2,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -26,7 +30,15 @@ import { isWindows } from "../../lib/platform";
 import { navigateTo } from "../../lib/navigate";
 import { formatBytes } from "../../services";
 import type { ModuleDef } from "../../core/types";
-import { lanApi, useLanState, useSelectedPeerId, type PeerView, type TransferView } from "../lan/api";
+import {
+  lanApi,
+  MOBILE_PEER_ID,
+  useLanState,
+  useSelectedPeerId,
+  type MobileSessionView,
+  type PeerView,
+  type TransferView,
+} from "../lan/api";
 import LanToast, { type ToastMsg } from "../lan/LanToast";
 import ImageLightbox from "./ImageLightbox";
 import "../lan/lan.css";
@@ -70,10 +82,12 @@ function formatTime(ts: number): string {
 /** 数据传输：基于底层「设备互联」的专注高速互传工作台（文本、图片预览/点击复制、多文件拖拽）。 */
 export default function LanTransferView({ module }: { module: ModuleDef }) {
   const pageActive = usePageActive();
-  const { state, setState } = useLanState();
+  const { state, setState, refresh } = useLanState();
   const [selectedId, setSelectedId] = useSelectedPeerId();
   const [text, setText] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [qrCollapsed, setQrCollapsed] = useState(false);
+  const [mobileOverride, setMobileOverride] = useState<MobileSessionView | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<ToastMsg | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -84,9 +98,16 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
   const headRef = useRef<HTMLDivElement>(null);
 
   const peers = state?.peers ?? [];
-  const onlineCount = peers.filter((p) => p.online).length;
+  const mobile: MobileSessionView | null = mobileOverride ?? state?.mobile ?? null;
+  const isMobileSelected = selectedId === MOBILE_PEER_ID;
+  const onlineCount = peers.filter((p) => p.online).length + (mobile?.connected ? 1 : 0);
 
   useEffect(() => {
+    if (state?.mobile) setMobileOverride(null);
+  }, [state?.mobile]);
+
+  useEffect(() => {
+    if (selectedId === MOBILE_PEER_ID) return;
     if (peers.length === 0) {
       if (selectedId) setSelectedId(null);
       return;
@@ -100,6 +121,55 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
       peers[0];
     setSelectedId(preferred?.device_id ?? null);
   }, [peers, selectedId, setSelectedId]);
+
+  // 选中手机扫码且处于开启状态时，每 4 秒轻刷新状态以感知手机离线/上线
+  useEffect(() => {
+    if (!pageActive || !isMobileSelected || !mobile?.active) return;
+    const t = window.setInterval(() => {
+      lanApi
+        .mobileStatus()
+        .then((m) => setState((prev) => (prev ? { ...prev, mobile: m } : prev)))
+        .catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [pageActive, isMobileSelected, mobile?.active, setState]);
+
+  async function selectMobile(ip?: string) {
+    try {
+      const m = await lanApi.mobileStart(ip);
+      setMobileOverride(m);
+      setState((prev) => (prev ? { ...prev, mobile: m } : prev));
+      setQrCollapsed(false);
+      setSelectedId(MOBILE_PEER_ID);
+      refresh();
+    } catch (err) {
+      flash("err", `开启手机快传失败：${err}`);
+    }
+  }
+
+  async function refreshMobileToken() {
+    try {
+      const m = await lanApi.mobileRefresh();
+      setMobileOverride(m);
+      setState((prev) => (prev ? { ...prev, mobile: m } : prev));
+      refresh();
+      flash("ok", "已刷新一次性口令，旧二维码已失效");
+    } catch (err) {
+      flash("err", `刷新口令失败：${err}`);
+    }
+  }
+
+  async function stopMobileSession() {
+    try {
+      const m = await lanApi.mobileStop();
+      setMobileOverride(m);
+      setState((prev) => (prev ? { ...prev, mobile: m } : prev));
+      refresh();
+      flash("info", "已关闭手机扫码快传");
+    } catch (err) {
+      flash("err", `停止失败：${err}`);
+    }
+  }
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -312,6 +382,9 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
     (t) => t.status === "done" || t.status === "rejected" || t.status === "failed",
   );
 
+  const targetReady = isMobileSelected ? !!mobile?.active : !!selectedPeer;
+  const targetName = isMobileSelected ? mobile?.client_label || "手机浏览器" : selectedPeer?.name ?? "对方设备";
+
   return (
     <div className="lan-page">
       <div className="lan-shell">
@@ -362,41 +435,73 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
           </AnimatePresence>
         </div>
 
-        {/* 目标设备切换条 */}
-        {peers.length > 0 && (
-          <div className="lan-peers">
-            {peers.map((peer) => {
-              const active = peer.device_id === selectedId;
-              return (
-                <div
-                  key={peer.device_id}
-                  onClick={() => setSelectedId(peer.device_id)}
-                  className={`lan-peer ${active ? "selected" : ""}`}
-                >
-                  <div className="lan-avatar">
-                    {peer.os === "windows" ? <Monitor size={17} strokeWidth={1.8} /> : <Laptop size={17} strokeWidth={1.8} />}
-                    <span className={`lan-avatar-dot ${peer.online ? "ok" : ""}`} />
+        {/* 目标设备切换条（始终包含「手机扫码传」入口） */}
+        <div className="lan-peers">
+          {peers.map((peer) => {
+            const active = peer.device_id === selectedId;
+            return (
+              <div
+                key={peer.device_id}
+                onClick={() => setSelectedId(peer.device_id)}
+                className={`lan-peer ${active ? "selected" : ""}`}
+              >
+                <div className="lan-avatar">
+                  {peer.os === "windows" ? <Monitor size={17} strokeWidth={1.8} /> : <Laptop size={17} strokeWidth={1.8} />}
+                  <span className={`lan-avatar-dot ${peer.online ? "ok" : ""}`} />
+                </div>
+                <div className="lan-peer-meta">
+                  <div className="lan-peer-name">
+                    <span>{peer.name}</span>
+                    {peer.trusted && <ShieldCheck size={13} style={{ color: "var(--ok)", flex: "none" }} />}
                   </div>
-                  <div className="lan-peer-meta">
-                    <div className="lan-peer-name">
-                      <span>{peer.name}</span>
-                      {peer.trusted && <ShieldCheck size={13} style={{ color: "var(--ok)", flex: "none" }} />}
-                    </div>
-                    <div className="lan-peer-sub">
-                      {peer.ip || "离线"} · {osLabel(peer.os)}
-                    </div>
+                  <div className="lan-peer-sub">
+                    {peer.ip || "离线"} · {osLabel(peer.os)}
                   </div>
                 </div>
-              );
-            })}
+              </div>
+            );
+          })}
+
+          {/* 手机扫码免装 App 快传卡片 */}
+          <div
+            onClick={() => void (isMobileSelected && mobile?.active ? setQrCollapsed(false) : selectMobile())}
+            className={`lan-peer ${isMobileSelected ? "selected" : ""}`}
+          >
+            <div className="lan-avatar">
+              <Smartphone size={17} strokeWidth={1.8} />
+              <span className={`lan-avatar-dot ${mobile?.connected ? "ok" : ""}`} />
+            </div>
+            <div className="lan-peer-meta">
+              <div className="lan-peer-name">
+                <span>手机扫码传</span>
+                {mobile?.active && <QrCode size={12} style={{ color: "var(--accent)", flex: "none" }} />}
+              </div>
+              <div className="lan-peer-sub">
+                {mobile?.connected
+                  ? `${mobile.client_label || "手机"} 已连接`
+                  : mobile?.active
+                    ? "等待手机扫码"
+                    : "免装 App · 扫码直连"}
+              </div>
+            </div>
           </div>
-        )}
+        </div>
 
         {/* 主互传空间 */}
         <div className={`lan-stage ${dragOver ? "drag" : ""}`}>
           <div className="lan-stage-bar">
             <div className="lan-stage-title">
-              {selectedPeer ? (
+              {isMobileSelected ? (
+                <>
+                  <span>手机浏览器免装 App 双向直传 · 原图原视频零压缩</span>
+                  {mobile?.connected && (
+                    <span className="lan-badge">
+                      <Smartphone size={11} />
+                      {mobile.client_label || "手机"} 在线
+                    </span>
+                  )}
+                </>
+              ) : selectedPeer ? (
                 <>
                   <span>拖入文件 · {PASTE_KEY} 粘贴截图或文字即发</span>
                   {selectedPeer.trusted && (
@@ -407,30 +512,141 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
                   )}
                 </>
               ) : (
-                <span>请先在「设备互联」中连接并配对设备</span>
+                <span>可点击上方「手机扫码传」，或在「设备互联」中配对电脑</span>
               )}
             </div>
-            {hasDoneHistory && (
-              <button type="button" onClick={() => void lanApi.clearTransfers()} className="lan-clear-btn">
-                <Trash2 size={12} />
-                <span>清屏</span>
-              </button>
-            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {isMobileSelected && mobile?.active && (
+                <button
+                  type="button"
+                  onClick={() => setQrCollapsed((v) => !v)}
+                  className="lan-clear-btn"
+                >
+                  <QrCode size={12} />
+                  <span>{qrCollapsed ? "显示二维码" : "收起二维码"}</span>
+                </button>
+              )}
+              {hasDoneHistory && (
+                <button type="button" onClick={() => void lanApi.clearTransfers()} className="lan-clear-btn">
+                  <Trash2 size={12} />
+                  <span>清屏</span>
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* 手机扫码二维码面板（平滑高度与透明度展开/收起，彻底告别跳变） */}
+          <AnimatePresence initial={false}>
+            {isMobileSelected && !qrCollapsed && (
+              <motion.div
+                key="mobile-qr-panel"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                style={{ overflow: "hidden", flex: "none" }}
+              >
+                <motion.div
+                  initial={{ y: -8 }}
+                  animate={{ y: 0 }}
+                  exit={{ y: -8 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  className="lan-mobile-banner"
+                >
+                  {mobile?.active && mobile.qr_svg ? (
+                    <>
+                      <motion.div
+                        key={mobile.token || mobile.url}
+                        initial={{ opacity: 0.35, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        className="lan-qr-box"
+                        dangerouslySetInnerHTML={{ __html: mobile.qr_svg }}
+                      />
+                      <div className="lan-mobile-info">
+                        <div className="lan-mobile-head">
+                          <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>
+                            {mobile.connected ? `${mobile.client_label || "手机"} 已连入` : "用手机相机或微信扫一扫"}
+                          </span>
+                          <span
+                            className="lan-badge"
+                            style={
+                              mobile.connected
+                                ? undefined
+                                : { color: "var(--accent)", background: "color-mix(in srgb, var(--accent) 13%, transparent)" }
+                            }
+                          >
+                            {mobile.connected ? "局域网高速直连" : "等待扫码"}
+                          </span>
+                        </div>
+                        <div className="lan-mobile-url">{mobile.url}</div>
+                        {mobile.ips.length > 1 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                            <span style={{ fontSize: 11, color: "var(--text-3)" }}>切换网卡 IP：</span>
+                            {mobile.ips.map((ip) => (
+                              <button
+                                key={ip}
+                                type="button"
+                                onClick={() => void selectMobile(ip)}
+                                className={`lan-ip-chip ${ip === mobile.ip ? "on" : ""}`}
+                              >
+                                {ip}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="lan-mobile-actions">
+                          <Button variant="secondary" onClick={() => void copyRaw("mobile-url", mobile.url)}>
+                            {copiedKey === "mobile-url" ? <Check size={13} style={{ color: "var(--ok)" }} /> : <Copy size={13} />}
+                            {copiedKey === "mobile-url" ? "已复制链接" : "复制链接"}
+                          </Button>
+                          <Button variant="secondary" onClick={() => void refreshMobileToken()}>
+                            <RefreshCw size={13} />
+                            刷新口令
+                          </Button>
+                          <Button variant="destructive" onClick={() => void stopMobileSession()}>
+                            <Power size={13} />
+                            停止共享
+                          </Button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 12 }}>
+                      <div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>手机扫码快传已停止</div>
+                        <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>
+                          旧二维码与口令已立即失效，点击右侧按钮可重新生成一次性口令
+                        </div>
+                      </div>
+                      <Button variant="primary" onClick={() => void selectMobile()}>
+                        <QrCode size={13} />
+                        开启扫码快传
+                      </Button>
+                    </div>
+                  )}
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="lan-feed">
             {streamItems.length === 0 ? (
-              selectedPeer ? (
+              targetReady ? (
                 <button type="button" onClick={() => void pickAndSendFiles()} className="lan-empty">
                   <div className="lan-empty-icon">
                     <Upload size={22} strokeWidth={1.7} />
                   </div>
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
-                      上传文件，或直接 {PASTE_KEY} 粘贴截图即发
+                      {isMobileSelected
+                        ? `拖入文件或 ${PASTE_KEY} 粘贴截图发给手机，手机传来的原图也会出现在这里`
+                        : `上传文件，或直接 ${PASTE_KEY} 粘贴截图即发`}
                     </div>
                     <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
-                      支持拖入多文件、截完图直接 {PASTE_KEY} 发出、以及下方发送文字与剪贴板
+                      {isMobileSelected
+                        ? "手机扫上方二维码即可免装 App 互传原图、4K 视频与文字"
+                        : `支持拖入多文件、截完图直接 ${PASTE_KEY} 发出、以及下方发送文字与剪贴板`}
                     </div>
                   </div>
                 </button>
@@ -440,14 +656,25 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
                     <Radio size={22} strokeWidth={1.7} />
                   </div>
                   <div>
-                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>尚未连接到其他设备</div>
+                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>
+                      {isMobileSelected ? "点击上方「开启扫码快传」生成二维码" : "尚未连接到其他设备"}
+                    </div>
                     <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 4 }}>
-                      先去「设备互联」发现或输入 IP 配对，之后回到同一 Wi-Fi 会自动重连
+                      {isMobileSelected
+                        ? "开启后会生成一次性局域网口令，用完可随时停止"
+                        : "先去「设备互联」发现或输入 IP 配对，或直接点上方「手机扫码传」"}
                     </div>
                   </div>
-                  <Button variant="primary" onClick={() => navigateTo("lan")}>
-                    前往设备互联
-                  </Button>
+                  {isMobileSelected ? (
+                    <Button variant="primary" onClick={() => void selectMobile()}>
+                      <QrCode size={13} />
+                      开启扫码快传
+                    </Button>
+                  ) : (
+                    <Button variant="primary" onClick={() => navigateTo("lan")}>
+                      前往设备互联
+                    </Button>
+                  )}
                 </div>
               )
             ) : (
@@ -480,7 +707,7 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
               <button
                 type="button"
                 title="选择文件发送"
-                disabled={!selectedId || busy}
+                disabled={!targetReady || busy}
                 onClick={() => void pickAndSendFiles()}
                 className="lan-tool-btn"
               >
@@ -497,14 +724,20 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
                   }
                 }}
                 rows={1}
-                disabled={!selectedId}
-                placeholder={selectedPeer ? `发给 ${selectedPeer.name}（回车发送，Shift+回车换行）…` : "先在「设备互联」连接一台设备"}
+                disabled={!targetReady}
+                placeholder={
+                  targetReady
+                    ? `发给 ${targetName}（回车发送，Shift+回车换行）…`
+                    : isMobileSelected
+                      ? "先开启扫码快传后再发送"
+                      : "先选择「手机扫码传」或在「设备互联」连接设备"
+                }
                 className="lan-composer-input"
               />
               <button
                 type="button"
                 title="立即发送剪贴板（截图 / 文件 / 文字）"
-                disabled={!selectedId || busy}
+                disabled={!targetReady || busy}
                 onClick={() => void sendClipboardNow()}
                 className="lan-tool-btn"
               >
@@ -513,7 +746,7 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
               <button
                 type="button"
                 title="发送"
-                disabled={!selectedId || !text.trim() || busy}
+                disabled={!targetReady || !text.trim() || busy}
                 onClick={() => void sendTextNow()}
                 className="lan-send-btn"
               >
@@ -528,7 +761,7 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
                 <Upload size={22} />
               </div>
               <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text)" }}>
-                松开即可上传到「{selectedPeer?.name ?? "对方设备"}」
+                松开即可上传到「{targetName}」
               </div>
             </div>
           )}
