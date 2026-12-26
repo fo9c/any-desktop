@@ -219,6 +219,8 @@ pub fn run() {
             lan::lan_open_transfer_file,
             lan::lan_reveal_transfer_file,
             lan::lan_clear_transfers,
+            lan::lan_retry_transfer,
+            lan::lan_cancel_queued_transfer,
             lan_web::lan_mobile_status,
             lan_web::lan_mobile_start,
             lan_web::lan_mobile_refresh,

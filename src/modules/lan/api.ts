@@ -75,7 +75,7 @@ export interface TransferView {
   size: number;
   transferred: number;
   speed_bps?: number | null;
-  status: "pending" | "transferring" | "done" | "rejected" | "failed";
+  status: "pending" | "queued" | "transferring" | "done" | "rejected" | "failed";
   error: string | null;
   ts: number;
 }
@@ -135,6 +135,8 @@ export const lanApi = {
   openFile: (transferId: string) => invoke<void>("lan_open_transfer_file", { transferId }),
   revealFile: (transferId: string) => invoke<void>("lan_reveal_transfer_file", { transferId }),
   clearTransfers: () => invoke<void>("lan_clear_transfers"),
+  retryTransfer: (transferId: string) => invoke<boolean>("lan_retry_transfer", { transferId }),
+  cancelQueuedTransfer: (transferId: string) => invoke<void>("lan_cancel_queued_transfer", { transferId }),
   mobileStatus: () => invoke<MobileSessionView>("lan_mobile_status"),
   mobileStart: (ip?: string) => invoke<MobileSessionView>("lan_mobile_start", { ip: ip ?? null }),
   mobileRefresh: () => invoke<MobileSessionView>("lan_mobile_refresh"),

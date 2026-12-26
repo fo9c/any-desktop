@@ -695,6 +695,13 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
                     onOpen={() => void lanApi.openFile(item.id).catch((e) => flash("err", String(e)))}
                     onReveal={() => void lanApi.revealFile(item.id).catch((e) => flash("err", String(e)))}
                     onRespond={(accept) => void lanApi.respondTransfer(item.id, accept)}
+                    onRetry={() =>
+                      void lanApi
+                        .retryTransfer(item.id)
+                        .then((sent) => flash(sent ? "ok" : "info", sent ? "已成功送达" : "对方暂未连上，已保留在待发队列自动重试"))
+                        .catch((e) => flash("err", String(e)))
+                    }
+                    onCancelQueued={() => void lanApi.cancelQueuedTransfer(item.id)}
                   />
                 ))}
                 <div ref={feedEndRef} />
@@ -796,6 +803,8 @@ function TransferBubble({
   onOpen,
   onReveal,
   onRespond,
+  onRetry,
+  onCancelQueued,
 }: {
   item: TransferView;
   copied: boolean;
@@ -805,6 +814,8 @@ function TransferBubble({
   onOpen: () => void;
   onReveal: () => void;
   onRespond: (accept: boolean) => void;
+  onRetry: () => void;
+  onCancelQueued: () => void;
 }) {
   const mine = item.direction === "send";
   const pct =
@@ -843,7 +854,9 @@ function TransferBubble({
           <div className="lan-img-bar">
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {formatBytes(item.size)}
-              {item.status === "transferring"
+              {item.status === "queued"
+                ? " · 待送达（对方上线自动发送）"
+                : item.status === "transferring"
                 ? ` · ${pct}%${item.speed_bps ? ` · ${formatSpeed(item.speed_bps)}` : ""}`
                 : item.status === "done" && item.speed_bps
                   ? ` · ${formatSpeed(item.speed_bps)}`
@@ -893,7 +906,9 @@ function TransferBubble({
             </div>
             <div className="lan-file-sub">
               {formatBytes(item.size)}
-              {item.status === "transferring"
+              {item.status === "queued"
+                ? " · 待送达（对方上线自动发送）"
+                : item.status === "transferring"
                 ? ` · ${pct}%${item.speed_bps ? ` · ${formatSpeed(item.speed_bps)}` : ""}`
                 : item.status === "pending"
                   ? item.direction === "receive"
@@ -938,6 +953,18 @@ function TransferBubble({
 
       <div className="lan-row-foot">
         <span>{formatTime(item.ts)}</span>
+        {item.status === "queued" && (
+          <>
+            <span style={{ color: "var(--warn)", fontWeight: 500 }}>待送达 · 对方上线自动发送</span>
+            <button type="button" onClick={onRetry} className="lan-copy-btn">
+              <RefreshCw size={11} />
+              <span>重试</span>
+            </button>
+            <button type="button" onClick={onCancelQueued} className="lan-copy-btn">
+              <span>取消</span>
+            </button>
+          </>
+        )}
         {item.kind === "text" && item.text && (
           <button type="button" onClick={onCopy} className={`lan-copy-btn ${copied ? "done" : ""}`}>
             {copied ? <Check size={11} /> : <Copy size={11} />}
