@@ -3,7 +3,9 @@
 //! 零额外端口、零外网依赖、按需开启 + 一次性随机口令鉴权。
 
 use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddr};
+#[cfg(target_os = "macos")]
+use std::net::Ipv4Addr;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 

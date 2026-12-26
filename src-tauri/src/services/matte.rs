@@ -236,7 +236,10 @@ fn process(paths: &Paths, dir: &Path, input: &Path, method: Option<&str>, name: 
     let out_rgba = match bg {
         Some(bg) => core::solid(&px, w, h, bg),
         None => match super::ai_engine::rmbg_mask(paths, &px, w, h)? {
-            Some(mask) => core::apply_mask(&px, &mask),
+            Some(mask) => {
+                let mask_f32: Vec<f32> = mask.into_iter().map(|v| v as f32 / 255.0).collect();
+                core::apply_mask(&px, &mask_f32)
+            }
             None => {
                 empty = 1;
                 vec![0u8; w * h * 4]
