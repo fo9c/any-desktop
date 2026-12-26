@@ -7,7 +7,8 @@ import TrayApp from "./TrayApp";
 import "./styles/index.css";
 
 initPlatformClass();
-const isTray = getCurrentWindow().label === "tray";
+const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+const isTray = getCurrentWindow().label === "tray" || (isDev && window.location.search.includes("tray=1"));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>{isTray ? <TrayApp /> : <App />}</React.StrictMode>,

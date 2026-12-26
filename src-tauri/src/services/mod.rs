@@ -24,6 +24,7 @@ pub mod netwatch_mac;
 pub mod netwatch_net;
 pub mod retention;
 pub mod scripts;
+pub mod single_instance;
 pub mod storage;
 pub mod subs;
 pub mod youtube;

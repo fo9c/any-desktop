@@ -25,6 +25,19 @@ fn show_main_window(app: AppHandle) {
     show_main(&app);
 }
 
+/// 退出、重启或开始自动更新安装前，先移除系统托盘图标并释放 Windows 单实例锁，
+/// 防止 Windows 托盘区残留僵尸图标或新旧进程并存导致双图标。
+fn cleanup_before_exit(app: &AppHandle) {
+    hide_tray(app);
+    let _ = app.remove_tray_by_id("main-tray");
+    services::single_instance::release();
+}
+
+#[tauri::command]
+fn prepare_for_update(app: AppHandle) {
+    cleanup_before_exit(&app);
+}
+
 /// 菜单栏小窗口：macOS 用原生面板（tray_panel.rs）；Windows/Linux 用 Tauri 定位弹窗
 fn toggle_tray_window(app: &AppHandle) {
     #[cfg(target_os = "macos")]
@@ -70,6 +83,10 @@ fn init_data(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if !services::single_instance::acquire_or_focus_existing() {
+        return;
+    }
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_autostart::init(
@@ -92,6 +109,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(cache_protocol::SCHEME, cache_protocol::handle)
         .invoke_handler(tauri::generate_handler![
             show_main_window,
+            prepare_for_update,
             modules::list_modules,
             modules::sync_builtins,
             monitor::get_statuses,
@@ -245,12 +263,12 @@ pub fn run() {
                 let _ = main.set_decorations(false);
                 let _ = main.set_shadow(true);
             }
-            // 菜单栏小窗口：换成原生面板 + 系统菜单的毛玻璃材质（圆角 12，始终保持激活态的颜色）
+            // 菜单栏小窗口：换成原生面板 + 系统弹窗毛玻璃材质（圆角 14，跟随系统浅/深色并保持激活态对比度）
             #[cfg(target_os = "macos")]
             if let Some(tray) = app.get_webview_window("tray") {
                 use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
                 services::tray_panel::install(&tray);
-                let _ = apply_vibrancy(&tray, NSVisualEffectMaterial::Menu, Some(NSVisualEffectState::Active), Some(12.0));
+                let _ = apply_vibrancy(&tray, NSVisualEffectMaterial::Popover, Some(NSVisualEffectState::Active), Some(14.0));
             }
 
             // 托盘菜单
@@ -266,7 +284,10 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => show_main(app),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        cleanup_before_exit(app);
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -306,6 +327,9 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            cleanup_before_exit(app);
+        }
         // 点击 Dock 图标时重新显示主窗口
         #[cfg(target_os = "macos")]
         if let RunEvent::Reopen { has_visible_windows: false, .. } = event {

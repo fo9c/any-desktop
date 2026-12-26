@@ -33,9 +33,6 @@ html.is-win.is-maximized #root {
   border-radius: 0;
   clip-path: none;
 }
-html.is-win .tray-card {
-  background: var(--bg);
-}
 
 .win-controls {
   position: fixed;

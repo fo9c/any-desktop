@@ -200,6 +200,13 @@ function devPreviewMock(): Plugin {
       }
       if (cmd === "lan_reconnect_all") return 1;
       if (cmd === "lan_reconnect_peer") return true;
+      if (cmd === "lan_send_clipboard") return [];
+      if (cmd === "prepare_for_update") return null;
+      if (cmd === "plugin:clipboard-manager|read_text") {
+        return location.search.includes("clip=1") ? "https://www.bilibili.com/video/BV1xx411c7mD" : "";
+      }
+      if (cmd === "plugin:window|set_size") return null;
+      if (cmd === "plugin:window|theme") return location.search.includes("theme=dark") ? "dark" : "light";
       if (cmd === "get_statuses" || cmd === "list_modules") return [];
       if (cmd === "ledger_list") {
         return {

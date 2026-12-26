@@ -1,0 +1,438 @@
+/* 菜单栏 / 托盘小窗口专属样式：完整适配 macOS 毛玻璃（浅/深色）与 Windows 实体磨砂卡片 */
+
+.tray-card {
+  --tray-surface: rgba(255, 255, 255, 0.44);
+  --tray-rim: rgba(0, 0, 0, 0.08);
+  --tray-tile: rgba(255, 255, 255, 0.66);
+  --tray-tile-hover: rgba(255, 255, 255, 0.88);
+  --tray-tile-border: rgba(0, 0, 0, 0.06);
+  --tray-tile-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --tray-chip: rgba(0, 0, 0, 0.055);
+  --tray-chip-hover: rgba(0, 0, 0, 0.09);
+  --tray-input: rgba(0, 0, 0, 0.055);
+  --tray-input-focus: rgba(255, 255, 255, 0.85);
+  --tray-divider: rgba(0, 0, 0, 0.07);
+
+  width: 316px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--tray-surface);
+  box-shadow: inset 0 0 0 0.5px var(--tray-rim);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text);
+  user-select: none;
+}
+
+/* Windows 无原生 Popover 毛玻璃：使用高对比实体柔和面板 */
+html.is-win .tray-card {
+  --tray-surface: #f4f5f8;
+  --tray-rim: rgba(0, 0, 0, 0.11);
+  --tray-tile: #ffffff;
+  --tray-tile-hover: #fbfbfd;
+  --tray-tile-border: rgba(0, 0, 0, 0.07);
+  --tray-tile-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+@media (prefers-color-scheme: dark) {
+  .tray-card {
+    --text: #f5f5f7;
+    --text-2: rgba(235, 235, 245, 0.72);
+    --text-3: rgba(235, 235, 245, 0.52);
+    --tray-surface: rgba(26, 26, 30, 0.82);
+    --tray-rim: rgba(255, 255, 255, 0.16);
+    --tray-tile: rgba(44, 44, 50, 0.72);
+    --tray-tile-hover: rgba(58, 58, 66, 0.84);
+    --tray-tile-border: rgba(255, 255, 255, 0.09);
+    --tray-tile-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+    --tray-chip: rgba(255, 255, 255, 0.09);
+    --tray-chip-hover: rgba(255, 255, 255, 0.15);
+    --tray-input: rgba(44, 44, 50, 0.76);
+    --tray-input-focus: rgba(54, 54, 62, 0.92);
+    --tray-divider: rgba(255, 255, 255, 0.11);
+  }
+
+  html.is-win .tray-card {
+    --tray-surface: #1c1c21;
+    --tray-rim: rgba(255, 255, 255, 0.13);
+    --tray-tile: #27272d;
+    --tray-tile-hover: #303038;
+    --tray-tile-border: rgba(255, 255, 255, 0.08);
+    --tray-tile-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.09);
+    --tray-input: #27272d;
+    --tray-input-focus: #303038;
+  }
+}
+
+/* 显式主题兜底（macOS 非激活态 NSPanel 通过 Tauri onThemeChanged 同步，避免媒体查询延迟） */
+html[data-theme="dark"] .tray-card {
+  --text: #f5f5f7;
+  --text-2: rgba(235, 235, 245, 0.72);
+  --text-3: rgba(235, 235, 245, 0.52);
+  --tray-surface: rgba(26, 26, 30, 0.82);
+  --tray-rim: rgba(255, 255, 255, 0.16);
+  --tray-tile: rgba(44, 44, 50, 0.72);
+  --tray-tile-hover: rgba(58, 58, 66, 0.84);
+  --tray-tile-border: rgba(255, 255, 255, 0.09);
+  --tray-tile-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  --tray-chip: rgba(255, 255, 255, 0.09);
+  --tray-chip-hover: rgba(255, 255, 255, 0.15);
+  --tray-input: rgba(44, 44, 50, 0.76);
+  --tray-input-focus: rgba(54, 54, 62, 0.92);
+  --tray-divider: rgba(255, 255, 255, 0.11);
+}
+html.is-win[data-theme="dark"] .tray-card {
+  --tray-surface: #1c1c21;
+  --tray-rim: rgba(255, 255, 255, 0.13);
+  --tray-tile: #27272d;
+  --tray-tile-hover: #303038;
+  --tray-tile-border: rgba(255, 255, 255, 0.08);
+  --tray-tile-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.09);
+  --tray-input: #27272d;
+  --tray-input-focus: #303038;
+}
+html[data-theme="light"] .tray-card {
+  --tray-surface: rgba(255, 255, 255, 0.44);
+  --tray-rim: rgba(0, 0, 0, 0.08);
+  --tray-tile: rgba(255, 255, 255, 0.66);
+  --tray-tile-hover: rgba(255, 255, 255, 0.88);
+  --tray-tile-border: rgba(0, 0, 0, 0.06);
+  --tray-tile-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --tray-chip: rgba(0, 0, 0, 0.055);
+  --tray-chip-hover: rgba(0, 0, 0, 0.09);
+  --tray-input: rgba(0, 0, 0, 0.055);
+  --tray-input-focus: rgba(255, 255, 255, 0.85);
+  --tray-divider: rgba(0, 0, 0, 0.07);
+}
+html.is-win[data-theme="light"] .tray-card {
+  --tray-surface: #f4f5f8;
+  --tray-rim: rgba(0, 0, 0, 0.11);
+  --tray-tile: #ffffff;
+  --tray-tile-hover: #fbfbfd;
+  --tray-tile-border: rgba(0, 0, 0, 0.07);
+  --tray-tile-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+/* 顶部栏 */
+.tray-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 2px 2px;
+}
+
+.tray-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tray-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #2b9cff 0%, #0066e6 100%);
+  box-shadow: 0 2px 8px rgba(10, 132, 255, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.tray-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.tray-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  background: var(--tray-chip);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.tray-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.tray-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  background: transparent;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+.tray-icon-btn:hover {
+  background: var(--tray-chip-hover);
+  color: var(--text);
+}
+
+/* 通用 Bento 模块卡片 */
+.tray-tile {
+  border-radius: 11px;
+  padding: 9px 10px;
+  background: var(--tray-tile);
+  box-shadow: inset 0 0 0 0.5px var(--tray-tile-border), var(--tray-tile-shadow);
+  transition: background-color 120ms var(--ease), box-shadow 120ms var(--ease);
+}
+.tray-tile.clickable {
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.tray-tile.clickable:hover {
+  background: var(--tray-tile-hover);
+}
+
+/* 剪贴板可采集链接高亮条 */
+.tray-clip-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 11px;
+  text-align: left;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, transparent) 0%, color-mix(in srgb, var(--accent) 6%, transparent) 100%),
+    var(--tray-tile);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 32%, var(--tray-tile-border)), var(--tray-tile-shadow);
+  transition: filter 120ms var(--ease), background-color 120ms var(--ease);
+}
+.tray-clip-card:hover {
+  filter: brightness(1.03);
+}
+
+.tray-clip-icon {
+  display: flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--tray-tile-hover);
+  color: var(--text);
+  box-shadow: inset 0 0 0 0.5px var(--tray-tile-border);
+}
+
+.tray-clip-cta {
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 双栏 Bento 网格 */
+.tray-bento {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tray-bento-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 86px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--tray-tile);
+  box-shadow: inset 0 0 0 0.5px var(--tray-tile-border), var(--tray-tile-shadow);
+  transition: background-color 120ms var(--ease);
+}
+.tray-bento-card.clickable {
+  cursor: pointer;
+  text-align: left;
+}
+.tray-bento-card.clickable:hover {
+  background: var(--tray-tile-hover);
+}
+
+.tray-bento-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tray-bento-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.tray-badge-icon {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.tray-badge-icon.blue {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.tray-badge-icon.green {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+  color: var(--ok);
+}
+.tray-badge-icon.purple {
+  background: color-mix(in srgb, var(--series-2) 18%, transparent);
+  color: var(--series-2);
+}
+.tray-badge-icon.cyan {
+  background: color-mix(in srgb, var(--series-3) 18%, transparent);
+  color: var(--series-3);
+}
+.tray-badge-icon.amber {
+  background: color-mix(in srgb, var(--series-4) 18%, transparent);
+  color: var(--series-4);
+}
+.tray-badge-icon.neutral {
+  background: var(--tray-chip);
+  color: var(--text-2);
+}
+
+.tray-mini-action {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 23px;
+  width: 100%;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+.tray-mini-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.tray-mini-action.ok {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+  color: var(--ok);
+}
+.tray-mini-action.err {
+  background: color-mix(in srgb, var(--fail) 16%, transparent);
+  color: var(--fail);
+}
+
+/* 即将续费提醒条 */
+.tray-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--tray-tile);
+  box-shadow: inset 0 0 0 0.5px var(--tray-tile-border), var(--tray-tile-shadow);
+  text-align: left;
+  transition: background-color 120ms var(--ease);
+}
+.tray-sub-row:hover {
+  background: var(--tray-tile-hover);
+}
+
+/* 网络指标三格 */
+.tray-net-metrics {
+  margin-top: 7px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.tray-net-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: var(--tray-chip);
+  font-size: 10.5px;
+  line-height: 14px;
+  color: var(--text-2);
+}
+
+/* 快捷工具四格 */
+.tray-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tray-quick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 46px;
+  border-radius: 10px;
+  background: var(--tray-tile);
+  box-shadow: inset 0 0 0 0.5px var(--tray-tile-border), var(--tray-tile-shadow);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text);
+  transition: background-color 120ms var(--ease), transform 120ms var(--ease);
+}
+.tray-quick-btn:hover {
+  background: var(--tray-tile-hover);
+}
+.tray-quick-btn:active {
+  transform: scale(0.97);
+}
+
+/* 问 Annie 输入胶囊 */
+.tray-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 5px 0 10px;
+  border-radius: 10px;
+  background: var(--tray-input);
+  box-shadow: inset 0 0 0 0.5px var(--tray-tile-border);
+  transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.tray-ask:focus-within {
+  background: var(--tray-input-focus);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}

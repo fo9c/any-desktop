@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -228,6 +229,8 @@ export async function restartToUpdate(): Promise<void> {
     const { update } = snap.state;
     emit({ state: { kind: "restarting", version: update.version } });
     try {
+      // 安装前先注销托盘图标并释放单实例锁，避免 Windows 更新后托盘出现双图标
+      await invoke("prepare_for_update").catch(() => {});
       await update.install();
       await relaunch();
     } catch (err) {

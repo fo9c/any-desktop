@@ -148,6 +148,8 @@ pub fn import_backup<R: Runtime>(app: AppHandle<R>, src: String) -> Result<(), S
         }
     }
     paths.ensure_layout().map_err(|e| e.to_string())?;
+    let _ = app.remove_tray_by_id("main-tray");
+    super::single_instance::release();
     app.restart();
 }
 
@@ -165,6 +167,8 @@ pub fn clear_all_data<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     }
     fs::remove_dir_all(&paths.root).map_err(|e| format!("删除失败：{e}"))?;
     paths.ensure_layout().map_err(|e| e.to_string())?;
+    let _ = app.remove_tray_by_id("main-tray");
+    super::single_instance::release();
     app.restart();
 }
 
@@ -258,6 +262,8 @@ pub fn uninstall<R: Runtime>(app: AppHandle<R>) -> Result<Vec<String>, String> {
         );
         let _ = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).status();
     }
+    let _ = app.remove_tray_by_id("main-tray");
+    super::single_instance::release();
     app.exit(0);
     Ok(failed)
 }
