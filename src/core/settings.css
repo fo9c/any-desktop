@@ -112,16 +112,11 @@
 .set-logo-tile {
   width: 46px;
   height: 46px;
-  border-radius: 13px;
+  border-radius: 12px;
   flex: none;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(145deg, #2596ff 0%, #0066e6 100%);
-  box-shadow: 0 6px 16px rgba(10, 132, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  color: #ffffff;
-  font-size: 22px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  display: block;
+  object-fit: cover;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--line);
 }
 
 .set-ver-pill {

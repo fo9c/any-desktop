@@ -1,5 +1,5 @@
-// 菜单栏 / 托盘小组件（macOS 原生 Popover 毛玻璃面板 + Windows 磨砂弹窗，完整适配浅/深色模式）。
-// 布局：品牌顶栏 + 剪贴板智能采集条（按需）+ 局域网/汇率双栏 Bento + 近期续费提醒（按需）+ 近 30 分钟网络曲线 + 快捷工具栏 + 问 Annie 输入框。
+// 菜单栏 / 托盘小组件（macOS 原生 Popover 毛玻璃面板 + Windows 柔和弹窗，完整适配浅/深色模式）。
+// 克制精简：品牌顶栏 + 剪贴板采集条（按需）+ 互传/汇率双栏 Bento + 临期订阅（按需）+ 近 30 分钟网络延迟 + 问 Annie。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
@@ -10,16 +10,13 @@ import {
   AppWindow,
   ArrowLeftRight,
   ArrowUp,
-  AtSign,
   Check,
   Clipboard,
-  CreditCard,
-  Download,
-  Image as ImageIcon,
   Send,
   Settings,
   Sparkles,
 } from "lucide-react";
+import anyLogo from "./assets/any-logo.png";
 import { StatusDot } from "./ui";
 import { iconByName } from "./ui/Icon";
 import { BiliMark, DouyinMark, XMark, YouTubeMark } from "./ui/BrandMarks";
@@ -32,7 +29,7 @@ import type { LanStateView } from "./modules/lan/api";
 import type { Snapshot as SubsSnapshot, Sub } from "./modules/subscriptions/types";
 import "./tray.css";
 
-const WIDTH = 316;
+const WIDTH = 312;
 const PLATFORM_NAME: Record<Platform, string> = {
   x: "X 帖子",
   bili: "B 站视频",
@@ -78,8 +75,8 @@ const LINES: { key: LineKey; label: string; color: string; fill?: boolean }[] = 
   { key: "overseas", label: "海外", color: "var(--series-1)", fill: true },
   { key: "domestic", label: "国内", color: "var(--series-4)" },
 ];
-const CH_W = WIDTH - 20 - 20; // 外层左右 10 + 卡片左右 10
-const CH_H = 46;
+const CH_W = WIDTH - 24 - 24; // 外层左右各 12 + 卡片左右各 12 = 264
+const CH_H = 44;
 
 type Recent30 = { lines: Record<LineKey, (number | null)[]>; bad: boolean[]; any: boolean };
 
@@ -180,7 +177,7 @@ function NetChart({ data }: { data: Recent30 }) {
       <svg width={CH_W} height={CH_H} className="block overflow-visible">
         <defs>
           <linearGradient id="tray-net-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--series-1)" stopOpacity="0.22" />
+            <stop offset="0%" stopColor="var(--series-1)" stopOpacity="0.18" />
             <stop offset="100%" stopColor="var(--series-1)" stopOpacity="0.0" />
           </linearGradient>
         </defs>
@@ -198,7 +195,7 @@ function NetChart({ data }: { data: Recent30 }) {
             d={model.paths[k].stroke}
             fill="none"
             stroke={l.color}
-            strokeWidth={1.6}
+            strokeWidth={1.5}
             strokeLinejoin="round"
             strokeLinecap="round"
           />
@@ -258,12 +255,10 @@ export default function TrayApp() {
   }, []);
 
   const loadWidgets = useCallback(() => {
-    // 1. 局域网在线设备
     invoke<LanStateView>("lan_state")
       .then((s) => setLan(s))
       .catch(() => {});
 
-    // 2. 汇率本地磁盘缓存（0ms 零网络请求）
     Promise.all([
       invoke<FxPrefs | null>("fx_prefs_get").catch(() => null),
       invoke<FxCacheSnapshot | null>("fx_cache_get").catch(() => null),
@@ -279,7 +274,6 @@ export default function TrayApp() {
       setFx({ from, to, amount, converted: amount * unitRate, unitRate });
     });
 
-    // 3. 近期 7 天内到期的订阅
     invoke<SubsSnapshot>("subs_list")
       .then((snap) => {
         const upcoming = (snap?.subs ?? [])
@@ -291,7 +285,6 @@ export default function TrayApp() {
       .catch(() => {});
   }, []);
 
-  // 面板每次弹出（获得焦点）：同步深浅色、看一眼剪贴板、刷新小卡片与延迟；开着时每 30 秒刷新一次延迟
   const refresh = useCallback(async () => {
     syncTheme();
     loadNet();
@@ -387,27 +380,27 @@ export default function TrayApp() {
 
   return (
     <div ref={rootRef} className="tray-card">
-      {/* 1. 顶部品牌 + 状态 + 快捷操作 */}
+      {/* 1. 顶栏：官方应用图标 + 状态 + 右侧操作（左右严格对齐卡片边缘） */}
       <div className="tray-header">
         <div className="tray-brand">
-          <div className="tray-logo">a</div>
+          <img src={anyLogo} alt="Any" className="tray-logo-img" draggable={false} />
           <span className="tray-title">Any</span>
-          <span className="tray-status-pill">
+          <span className="tray-status-text">
             <StatusDot status={failing.length ? "fail" : warning.length ? "warn" : "ok"} />
             <span>{statusText}</span>
           </span>
         </div>
         <div className="tray-head-actions">
           <button type="button" className="tray-icon-btn" title="打开主窗口" aria-label="打开主窗口" onClick={openMain}>
-            <AppWindow size={14} />
+            <AppWindow size={14} strokeWidth={1.8} />
           </button>
           <button type="button" className="tray-icon-btn" title="设置" aria-label="设置" onClick={() => void go("settings")}>
-            <Settings size={14} />
+            <Settings size={14} strokeWidth={1.8} />
           </button>
         </div>
       </div>
 
-      {/* 2. 剪贴板可采集链接智能横幅（仅检测到作品链接时出现） */}
+      {/* 2. 剪贴板可采集链接横幅（仅检测到可采集链接时优雅出现） */}
       {clip && p && (
         <button type="button" onClick={() => void collect(clip)} className="tray-clip-card">
           <span className="tray-clip-icon">
@@ -415,15 +408,14 @@ export default function TrayApp() {
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-[12px] font-semibold leading-[15px] text-text">{PLATFORM_NAME[p]}</div>
-            <div className="truncate text-[11px] leading-[14px] tabular-nums text-text-2">{key}</div>
+            <div className="truncate text-[11px] leading-[14px] tabular-nums text-text-3">{key}</div>
           </div>
           <span className="tray-clip-cta">采集</span>
         </button>
       )}
 
-      {/* 3. 双栏 Bento 核心卡片：局域网互传 + 汇率速览 */}
+      {/* 3. 双栏 Bento 核心卡片：互传 + 汇率 */}
       <div className="tray-bento">
-        {/* 左卡：局域网快传（支持直接从菜单栏把剪贴板发给已配对电脑） */}
         <div
           role="button"
           tabIndex={0}
@@ -436,11 +428,9 @@ export default function TrayApp() {
           }}
           className="tray-bento-card clickable"
         >
-          <div className="tray-bento-head">
-            <span className="tray-bento-label">
-              <span className={`tray-badge-icon ${onlinePeer?.online ? "green" : "neutral"}`}>
-                <Send size={10.5} />
-              </span>
+          <div className="tray-card-head">
+            <span className="tray-card-label">
+              <Send size={12} strokeWidth={1.8} className="text-text-3" />
               <span>互传</span>
             </span>
             {onlinePeer && (
@@ -453,7 +443,7 @@ export default function TrayApp() {
 
           {onlinePeer ? (
             <>
-              <div className="mt-[6px] truncate text-[12px] font-semibold leading-[15px] text-text">{onlinePeer.name}</div>
+              <div className="mt-[6px] truncate text-[12px] font-semibold leading-[16px] text-text">{onlinePeer.name}</div>
               <button
                 type="button"
                 disabled={clipSendState === "sending"}
@@ -477,50 +467,45 @@ export default function TrayApp() {
               </button>
             </>
           ) : (
-            <div className="mt-[6px]">
-              <div className="text-[12px] font-medium leading-[15px] text-text-2">设备互联</div>
+            <div className="mt-[8px]">
+              <div className="text-[12px] font-medium leading-[16px] text-text-2">设备互联</div>
               <div className="mt-[2px] text-[10.5px] leading-[13px] text-text-3">配对后一键传剪贴板</div>
             </div>
           )}
         </div>
 
-        {/* 右卡：汇率速览（瞬时读取本地缓存，零延迟） */}
         <button type="button" onClick={() => void go("fx")} className="tray-bento-card clickable">
-          <div className="tray-bento-head">
-            <span className="tray-bento-label">
-              <span className="tray-badge-icon blue">
-                <ArrowLeftRight size={10.5} />
-              </span>
+          <div className="tray-card-head">
+            <span className="tray-card-label">
+              <ArrowLeftRight size={12} strokeWidth={1.8} className="text-text-3" />
               <span>汇率</span>
             </span>
-            <span className="font-mono text-[10px] font-medium text-text-3">
-              {fx ? `${fx.from}/${fx.to}` : "FX"}
-            </span>
+            <span className="font-mono text-[10px] text-text-3">{fx ? `${fx.from}/${fx.to}` : "FX"}</span>
           </div>
 
           {fx ? (
             <div className="mt-[6px]">
               <div
-                className="truncate text-[15px] font-bold leading-[19px] tabular-nums text-text"
+                className="truncate text-[16px] font-semibold leading-[20px] tabular-nums text-text"
                 style={{ fontFamily: "var(--font-num)" }}
               >
                 {fmtFxNum(fx.converted)}{" "}
-                <span className="text-[11px] font-semibold text-text-2">{fx.to}</span>
+                <span className="text-[11px] font-medium text-text-2">{fx.to}</span>
               </div>
-              <div className="mt-[3px] truncate text-[10.5px] leading-[14px] tabular-nums text-text-3">
+              <div className="mt-[4px] truncate text-[10.5px] leading-[14px] tabular-nums text-text-3">
                 {fmtFxNum(fx.amount)} {fx.from} · 1={fmtFxNum(fx.unitRate)}
               </div>
             </div>
           ) : (
-            <div className="mt-[6px]">
-              <div className="text-[12px] font-medium leading-[15px] text-text-2">汇率换算</div>
+            <div className="mt-[8px]">
+              <div className="text-[12px] font-medium leading-[16px] text-text-2">汇率换算</div>
               <div className="mt-[2px] text-[10.5px] leading-[13px] text-text-3">点击查看实时汇率</div>
             </div>
           )}
         </button>
       </div>
 
-      {/* 4. 近期 7 天内续费提醒（无临期订阅时自动隐藏） */}
+      {/* 4. 近期 7 天内临期订阅提醒（按需显示） */}
       {soonSub && (
         <button type="button" onClick={() => void go("subscriptions")} className="tray-sub-row">
           <span className="flex min-w-0 items-center gap-[7px]">
@@ -530,10 +515,10 @@ export default function TrayApp() {
             />
             <span className="truncate text-[12px] font-medium text-text">{soonSub.sub.name}</span>
           </span>
-          <span className="shrink-0 text-[11px] tabular-nums text-text-2">
+          <span className="shrink-0 text-[11px] tabular-nums text-text-3">
             {soonSub.days < 0 ? `已逾期 ${-soonSub.days} 天` : soonSub.days === 0 ? "今日到期" : `${soonSub.days} 天后`}
             {" · "}
-            <span className="font-semibold text-text">
+            <span className="font-medium text-text-2">
               {CURRENCY_SYMBOL[soonSub.sub.currency] ?? `${soonSub.sub.currency} `}
               {soonSub.sub.amount}
             </span>
@@ -543,11 +528,9 @@ export default function TrayApp() {
 
       {/* 5. 近 30 分钟网络延迟曲线卡 */}
       <button type="button" onClick={() => void go("netwatch")} className="tray-tile clickable">
-        <div className="mb-[5px] flex items-center justify-between gap-2">
-          <span className="tray-bento-label">
-            <span className="tray-badge-icon purple">
-              <Activity size={10.5} />
-            </span>
+        <div className="mb-[6px] flex items-center justify-between gap-2">
+          <span className="tray-card-label">
+            <Activity size={12} strokeWidth={1.8} className="text-text-3" />
             <span>网络延迟</span>
           </span>
           <span className="truncate text-[10.5px] text-text-3">{envName || "近 30 分钟"}</span>
@@ -563,48 +546,18 @@ export default function TrayApp() {
 
         <div className="tray-net-metrics">
           {LINES.map((l) => (
-            <div key={l.key} className="tray-net-cell">
-              <span className="flex items-center gap-[4px]">
-                <span className="h-[5px] w-[5px] rounded-full" style={{ background: l.color }} />
-                <span>{l.label}</span>
-              </span>
-              <span className="font-mono text-[10.5px] font-semibold tabular-nums text-text">{ms(lastOf(l.key))}</span>
-            </div>
+            <span key={l.key} className="tray-net-item">
+              <span className="h-[5px] w-[5px] rounded-full" style={{ background: l.color }} />
+              <span>{l.label}</span>
+              <span className="font-mono text-[11px] font-medium tabular-nums text-text">{ms(lastOf(l.key))}</span>
+            </span>
           ))}
         </div>
       </button>
 
-      {/* 6. 快捷工具四格 */}
-      <div className="tray-quick-grid">
-        <button type="button" className="tray-quick-btn" onClick={() => void go("image")}>
-          <span className="tray-badge-icon purple">
-            <ImageIcon size={11} />
-          </span>
-          <span>图片工具</span>
-        </button>
-        <button type="button" className="tray-quick-btn" onClick={() => void go("collector")}>
-          <span className="tray-badge-icon blue">
-            <Download size={11} />
-          </span>
-          <span>采集</span>
-        </button>
-        <button type="button" className="tray-quick-btn" onClick={() => void go("ledger")}>
-          <span className="tray-badge-icon cyan">
-            <AtSign size={11} />
-          </span>
-          <span>账号</span>
-        </button>
-        <button type="button" className="tray-quick-btn" onClick={() => void go("subscriptions")}>
-          <span className="tray-badge-icon amber">
-            <CreditCard size={11} />
-          </span>
-          <span>订阅</span>
-        </button>
-      </div>
-
-      {/* 7. 自定义监控模块状态（存在时展示） */}
+      {/* 6. 自定义监控模块状态（存在时展示） */}
       {rows.length > 0 && (
-        <div className="tray-tile flex flex-col gap-[2px] py-[6px]">
+        <div className="tray-tile flex flex-col gap-[2px] py-[7px]">
           {rows.map((m) => {
             const s = statuses[m.id];
             const Icon = iconByName(m.icon);
@@ -613,7 +566,7 @@ export default function TrayApp() {
                 key={m.id}
                 type="button"
                 onClick={() => void go(m.id)}
-                className="flex h-[26px] w-full items-center gap-[7px] rounded-[7px] px-[4px] text-left text-[12px] text-text transition-colors hover:bg-fill-selected"
+                className="flex h-[26px] w-full items-center gap-[7px] rounded-[8px] px-[4px] text-left text-[12px] text-text transition-colors hover:bg-fill-selected"
               >
                 <Icon size={13} className="shrink-0 text-text-2" />
                 <span className="min-w-0 flex-1 truncate">{m.title}</span>
@@ -627,9 +580,9 @@ export default function TrayApp() {
         </div>
       )}
 
-      {/* 8. 问 Annie 输入胶囊 */}
+      {/* 7. 问 Annie 圆润输入胶囊 */}
       <div className="tray-ask">
-        <Sparkles size={13} className="shrink-0 text-accent" />
+        <Sparkles size={13} strokeWidth={1.8} className="shrink-0 text-text-3" />
         <input
           value={ask}
           onChange={(e) => setAsk(e.target.value)}
@@ -651,7 +604,7 @@ export default function TrayApp() {
             ask.trim() ? "scale-100 opacity-100" : "pointer-events-none scale-90 opacity-0"
           }`}
         >
-          <ArrowUp size={13} strokeWidth={2.5} />
+          <ArrowUp size={13} strokeWidth={2.4} />
         </button>
       </div>
     </div>

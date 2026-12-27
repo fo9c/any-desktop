@@ -25,6 +25,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Button, PageTitle } from "../ui";
+import anyLogo from "../assets/any-logo.png";
 import { dataApi, formatAgo, formatBytes, useStorageUsage } from "../services";
 import { isWindows } from "../lib/platform";
 import { useOnPageActivate } from "../lib/pageActive";
@@ -210,7 +211,7 @@ function GeneralTab({ onFlash }: { onFlash: (kind: ToastMsg["kind"], text: strin
       <div className="set-hero">
         <div className="set-hero-top">
           <div className="set-hero-brand">
-            <div className="set-logo-tile">a</div>
+            <img src={anyLogo} alt="Any" className="set-logo-tile" draggable={false} />
             <div style={{ minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 17, fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}>Any</span>

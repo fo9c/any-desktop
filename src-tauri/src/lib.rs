@@ -263,12 +263,12 @@ pub fn run() {
                 let _ = main.set_decorations(false);
                 let _ = main.set_shadow(true);
             }
-            // 菜单栏小窗口：换成原生面板 + 系统弹窗毛玻璃材质（圆角 14，跟随系统浅/深色并保持激活态对比度）
+            // 菜单栏小窗口：换成原生面板 + 系统弹窗毛玻璃材质（圆角 18，跟随系统浅/深色并保持激活态对比度）
             #[cfg(target_os = "macos")]
             if let Some(tray) = app.get_webview_window("tray") {
                 use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
                 services::tray_panel::install(&tray);
-                let _ = apply_vibrancy(&tray, NSVisualEffectMaterial::Popover, Some(NSVisualEffectState::Active), Some(14.0));
+                let _ = apply_vibrancy(&tray, NSVisualEffectMaterial::Popover, Some(NSVisualEffectState::Active), Some(18.0));
             }
 
             // 托盘菜单
