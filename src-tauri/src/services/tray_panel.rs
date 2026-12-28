@@ -1,6 +1,7 @@
 //! 菜单栏小窗口：把 tray 窗口换成原生菜单栏面板（NSPanel 子类）。
 //! - 弹出时不激活整个 App（主窗口不会跟着跳到前面），在所有桌面、全屏应用上都能直接出现；
-//! - 出现：从菜单栏图标方向淡入 + 下移 6pt，160ms 缓出；收起：120ms 淡出后再移出屏幕。由系统做窗口动画，阴影一起淡入；
+//! - 顶部精确贴齐系统菜单栏底边（兼容刘海屏与普通屏），底部保留 18pt 柔和圆角；
+//! - 出现：140ms 原地淡入（不越过菜单栏边界）；收起：110ms 淡出后再移出屏幕；
 //! - 开/关状态由这里统一记录（不再靠「250 毫秒内失焦」的计时器猜）。
 #![cfg(target_os = "macos")]
 
@@ -17,11 +18,10 @@ static OPEN: AtomicBool = AtomicBool::new(false);
 /// 每次开 / 关加一；收起动画结束时如果期间又打开了，就不再移出屏幕
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-const SHOW_SECS: f64 = 0.16;
-const HIDE_SECS: f64 = 0.12;
-const SLIDE: f64 = 6.0;
-/// 面板顶边离菜单栏底边的距离、离屏幕边缘的最小距离（pt）
-const GAP: f64 = 5.0;
+const SHOW_SECS: f64 = 0.14;
+const HIDE_SECS: f64 = 0.11;
+/// 面板贴紧菜单栏底边（0pt 缝隙）；左右离屏幕边缘的最小安全距离（pt）
+const GAP: f64 = 0.0;
 const MARGIN: f64 = 8.0;
 
 // NSWindowStyleMaskNonactivatingPanel；NSStatusWindowLevel；
@@ -71,6 +71,49 @@ pub fn install(w: &WebviewWindow) {
     }
 }
 
+/// 在 apply_vibrancy 之后调用：让毛玻璃与内容视图只保留底部两角圆角，顶部直角无缝贴紧系统菜单栏。
+pub fn configure_flush_corners(w: &WebviewWindow, radius: f64) {
+    let Some(obj) = ns(w) else { return };
+    unsafe {
+        let content: *const AnyObject = msg_send![obj, contentView];
+        if content.is_null() {
+            return;
+        }
+        let content = &*content;
+        apply_bottom_only_radius(content, radius);
+        let subviews: *const AnyObject = msg_send![content, subviews];
+        if !subviews.is_null() {
+            let subviews = &*subviews;
+            let count: usize = msg_send![subviews, count];
+            for i in 0..count {
+                let sv: *const AnyObject = msg_send![subviews, objectAtIndex: i];
+                if !sv.is_null() {
+                    apply_bottom_only_radius(&*sv, radius);
+                }
+            }
+        }
+    }
+}
+
+unsafe fn apply_bottom_only_radius(view: &AnyObject, radius: f64) {
+    let _: () = msg_send![view, setWantsLayer: true];
+    let layer: *const AnyObject = msg_send![view, layer];
+    if layer.is_null() {
+        return;
+    }
+    let layer = &*layer;
+    let flipped: Bool = msg_send![layer, isGeometryFlipped];
+    // CALayer 默认 y 向上时 MinY (1|2) 为底部两角；若翻转 y 向下则 MaxY (4|8) 为底部两角
+    let bottom_corners: usize = if flipped.as_bool() {
+        (1 << 2) | (1 << 3)
+    } else {
+        (1 << 0) | (1 << 1)
+    };
+    let _: () = msg_send![layer, setCornerRadius: radius];
+    let _: () = msg_send![layer, setMaskedCorners: bottom_corners];
+    let _: () = msg_send![layer, setMasksToBounds: true];
+}
+
 /// 用系统动画改窗口透明度（和位置），结束后回调
 unsafe fn animate(obj: &'static AnyObject, secs: f64, alpha: f64, frame: Option<NSRect>, done: impl Fn() + 'static) {
     let Some(ctx_cls) = AnyClass::get(c"NSAnimationContext") else { return };
@@ -108,13 +151,24 @@ pub fn show(app: &AppHandle) {
     unsafe {
         let cur: NSRect = msg_send![obj, frame];
         let target = below_tray(app, &w, cur.size).unwrap_or(cur);
-        // Cocoa 的 y 轴向上：起点比目标高 6pt，动画时往下落到位
-        let start = NSRect::new(NSPoint::new(target.origin.x, target.origin.y + SLIDE), target.size);
         let _: () = msg_send![obj, setAlphaValue: 0.0f64];
-        let _: () = msg_send![obj, setFrame: start, display: false];
+        let _: () = msg_send![obj, setFrame: target, display: true];
         let _: () = msg_send![obj, orderFrontRegardless];
         let _: () = msg_send![obj, makeKeyWindow];
-        animate(obj, SHOW_SECS, 1.0, Some(target), || {});
+        animate(obj, SHOW_SECS, 1.0, None, || {});
+    }
+}
+
+/// 前端内容高度变化时，原子更新窗口尺寸并始终把顶边锁死在菜单栏底边，绝不漂移。
+pub fn resize(app: &AppHandle, width: f64, height: f64) {
+    let Some(w) = app.get_webview_window("tray") else { return };
+    let Some(obj) = ns(&w) else { return };
+    let size = NSSize::new(width.max(200.0), height.max(120.0));
+    unsafe {
+        let cur: NSRect = msg_send![obj, frame];
+        let target = below_tray(app, &w, size)
+            .unwrap_or_else(|| NSRect::new(NSPoint::new(cur.origin.x, cur.origin.y + cur.size.height - size.height), size));
+        let _: () = msg_send![obj, setFrame: target, display: true];
     }
 }
 
@@ -134,8 +188,7 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
-/// 面板放在菜单栏图标正下方（水平居中对齐图标，不超出图标所在屏幕的左右边缘）。
-/// 直接算出 Cocoa 坐标同步设置；不用定位插件，它的移动是异步的，读不到移动后的位置。
+/// 面板贴紧菜单栏图标正下方（水平居中对齐图标，顶边无缝贴合所在屏幕的菜单栏底边）。
 fn below_tray(app: &AppHandle, w: &WebviewWindow, size: NSSize) -> Option<NSRect> {
     let r = app.tray_by_id("main-tray")?.rect().ok()??;
     let scale = w.scale_factor().unwrap_or(2.0);
@@ -152,12 +205,22 @@ fn below_tray(app: &AppHandle, w: &WebviewWindow, size: NSSize) -> Option<NSRect
         let pf: NSRect = msg_send![primary, frame];
         // Cocoa 坐标：以主屏左下角为原点、y 向上
         let cx = p.x + s.width / 2.0;
-        let top = pf.size.height - (p.y + s.height) - GAP;
+        let mut top = pf.size.height - (p.y + s.height) - GAP;
         let mut x = cx - size.width / 2.0;
         for i in 0..n {
             let sc: &AnyObject = msg_send![screens, objectAtIndex: i];
             let f: NSRect = msg_send![sc, frame];
-            if cx >= f.origin.x && cx <= f.origin.x + f.size.width && top <= f.origin.y + f.size.height + GAP + s.height + 1.0 && top >= f.origin.y {
+            if cx >= f.origin.x
+                && cx <= f.origin.x + f.size.width
+                && top <= f.origin.y + f.size.height + GAP + s.height + 1.0
+                && top >= f.origin.y
+            {
+                // 取所在屏幕 visibleFrame 顶边作为真实菜单栏底边，精准适配刘海屏与外接显示器
+                let vf: NSRect = msg_send![sc, visibleFrame];
+                let menubar_bottom = vf.origin.y + vf.size.height;
+                if menubar_bottom < f.origin.y + f.size.height {
+                    top = menubar_bottom - GAP;
+                }
                 x = x.min(f.origin.x + f.size.width - size.width - MARGIN).max(f.origin.x + MARGIN);
                 break;
             }

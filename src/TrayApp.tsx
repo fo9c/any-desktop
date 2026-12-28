@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
-import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   Activity,
@@ -16,7 +16,6 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react";
-import anyLogo from "./assets/any-logo.png";
 import { StatusDot } from "./ui";
 import { iconByName } from "./ui/Icon";
 import { BiliMark, DouyinMark, XMark, YouTubeMark } from "./ui/BrandMarks";
@@ -313,7 +312,7 @@ export default function TrayApp() {
     };
   }, [refresh, loadNet]);
 
-  // 窗口高度跟内容走
+  // 窗口高度跟内容走（macOS 同步保持顶边贴齐菜单栏）
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;
@@ -322,7 +321,7 @@ export default function TrayApp() {
       const h = Math.ceil(el.getBoundingClientRect().height);
       if (h && h !== last) {
         last = h;
-        getCurrentWindow().setSize(new LogicalSize(WIDTH, h)).catch(() => {});
+        invoke("resize_tray_panel", { width: WIDTH, height: h }).catch(() => {});
       }
     };
     fit();
@@ -380,10 +379,9 @@ export default function TrayApp() {
 
   return (
     <div ref={rootRef} className="tray-card">
-      {/* 1. 顶栏：官方应用图标 + 状态 + 右侧操作（左右严格对齐卡片边缘） */}
+      {/* 1. 顶栏：极简标题 + 状态 + 右侧操作（不重复内嵌应用图标，左右严格对齐下方卡片） */}
       <div className="tray-header">
         <div className="tray-brand">
-          <img src={anyLogo} alt="Any" className="tray-logo-img" draggable={false} />
           <span className="tray-title">Any</span>
           <span className="tray-status-text">
             <StatusDot status={failing.length ? "fail" : warning.length ? "warn" : "ok"} />
