@@ -172,6 +172,7 @@ pub fn run() {
             services::vidtrim::vidtrim_save,
             services::vidtrim::vidtrim_copy,
             services::vidtrim::vidtrim_clear,
+            services::vidtrim::media_paste,
             services::fx::fx_cache_get,
             services::fx::fx_table_refresh,
             services::fx::fx_rate,

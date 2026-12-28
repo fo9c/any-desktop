@@ -40,7 +40,7 @@ async function copyText(s: string) {
   }
 }
 
-export default function OcrView({ module, bar }: { module: ModuleDef; bar?: React.ReactNode }) {
+export default function OcrView({ module, bar, onCleared }: { module: ModuleDef; bar?: React.ReactNode; onCleared?: () => void }) {
   const [res, setRes] = useState<OcrOut | null>(last);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -96,6 +96,7 @@ export default function OcrView({ module, bar }: { module: ModuleDef; bar?: Reac
     setBusy(false);
     setErr("");
     void invoke("imgtool_clear", { tool: "ocr" }).catch(() => {});
+    onCleared?.();
   }
 
   const allText = res ? res.lines.map((l) => l.text).join("\n") : "";

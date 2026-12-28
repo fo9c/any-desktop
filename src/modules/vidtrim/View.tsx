@@ -1,4 +1,4 @@
-// 媒体工具 → 视频剪辑：拖入或从采集工具一键带入视频，拖动底部胶片时间轴起止手柄，一键无损快剪 / 精准重编 / 导出 GIF。
+// 媒体工具 → 视频剪辑工作台：影院级预览 + 胶片时间轴双柄选区 + 拖拽浮标 + 0.1s 微调 + 一键无损快剪 / 精准重编 / 转 GIF。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -26,7 +26,7 @@ import { PageLayout } from "../../ui";
 import { formatBytes } from "../../services";
 import { usePageActive } from "../../lib/pageActive";
 import { isWindows } from "../../lib/platform";
-import { onPendingVideo, takePendingVideo } from "../../lib/pendingVideo";
+import { onPendingMedia, takePendingMedia } from "../../lib/pendingVideo";
 import { FileRow, FileSection } from "../collector/FileRow";
 import Segmented from "../license/Segmented";
 import { RailButton, useNarrow } from "../x-collector/View";
@@ -88,18 +88,20 @@ function fmtDur(sec: number): string {
 }
 
 const MODE_HINT: Record<TrimMode, string> = {
-  fast: "不重新编码，画质原样无损、几乎秒出（按最近关键帧切割）",
-  accurate: "重新编码精准切割到 0.1 秒，兼容性最好",
-  gif: "将所选片段转为循环动图（建议 15 秒以内，上限 20 秒）",
+  fast: "不重新编码，画质 100% 原样无损、几乎秒出（按最近关键帧切割）",
+  accurate: "重新编码精准切割到 0.1 秒，起止点丝毫不差",
+  gif: "将选中片段转为循环动图（建议 15 秒以内，上限 20 秒）",
 };
 
 export default function VidtrimView({
   module,
   bar,
+  onCleared,
   onDropImage,
 }: {
   module: ModuleDef;
   bar?: React.ReactNode;
+  onCleared?: () => void;
   onDropImage?: (path: string, name: string) => void;
 }) {
   const [video, setVideo] = useState<VideoInfo | null>(cachedVideo);
@@ -109,6 +111,7 @@ export default function VidtrimView({
   const [curTime, setCurTime] = useState(cachedStart);
   const [playing, setPlaying] = useState(false);
   const [previewMuted, setPreviewMuted] = useState(false);
+  const [activeDrag, setActiveDrag] = useState<{ pct: number; time: number } | null>(null);
 
   const [mode, setMode] = useState<TrimMode>(cachedMode);
   const [audio, setAudio] = useState<AudioOpt>(cachedAudio);
@@ -118,7 +121,7 @@ export default function VidtrimView({
   const [saved, setSaved] = useState<string | null>(null);
   const [copied, flashCopied] = useFlash();
   const [err, setErr] = useState("");
-  const [dragOver, setDragOver] = useState(false);
+  const [dragOver, setDragOver] = useState<"video" | "image" | null>(null);
 
   const [engine, setEngine] = useState<EngineStatus | null>(null);
   const [engineDownloading, setEngineDownloading] = useState(false);
@@ -135,7 +138,6 @@ export default function VidtrimView({
   onDropImageRef.current = onDropImage;
   const seq = useRef(0);
 
-  // 保存缓存态，切回其它模式再回来时保持进度
   useEffect(() => {
     cachedVideo = video;
     cachedStart = start;
@@ -144,7 +146,6 @@ export default function VidtrimView({
     cachedAudio = audio;
   }, [video, start, end, mode, audio]);
 
-  // 检测剪辑引擎（macOS 原生即用；Windows 检测 FFmpeg）
   useEffect(() => {
     invoke<EngineStatus>("vidtrim_engine_status")
       .then(setEngine)
@@ -158,7 +159,6 @@ export default function VidtrimView({
     };
   }, []);
 
-  // 切离页面时暂停预览播放
   useEffect(() => {
     if (!active && videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
@@ -192,17 +192,15 @@ export default function VidtrimView({
     }
   }, []);
 
-  // 承接来自「采集工具」或其它标签拖入视频的跳转
   useEffect(() => {
     const consume = () => {
-      const p = takePendingVideo();
-      if (p) void openVideo(p.path, p.name);
+      const p = takePendingMedia();
+      if (p?.kind === "video") void openVideo(p.path, p.name);
     };
     consume();
-    return onPendingVideo(consume);
+    return onPendingMedia(consume);
   }, [openVideo]);
 
-  // 拖入视频（若拖入图片则自动切回抠图模式）
   useEffect(() => {
     let off: (() => void) | undefined;
     let dead = false;
@@ -211,11 +209,13 @@ export default function VidtrimView({
         if (!activeRef.current) return;
         const t = e.payload.type;
         if (t === "enter") {
-          setDragOver(e.payload.paths.some((p) => isVideo(p) || isImage(p)));
+          if (e.payload.paths.some(isVideo)) setDragOver("video");
+          else if (e.payload.paths.some(isImage)) setDragOver("image");
+          else setDragOver(null);
         } else if (t === "leave") {
-          setDragOver(false);
+          setDragOver(null);
         } else if (t === "drop") {
-          setDragOver(false);
+          setDragOver(null);
           const vp = e.payload.paths.find(isVideo);
           if (vp) {
             void openVideo(vp, stem(vp));
@@ -244,7 +244,7 @@ export default function VidtrimView({
     if (typeof p === "string") void openVideo(p, stem(p));
   }, [openVideo]);
 
-  // 播放时 60fps 平滑更新播放头，并在选区 [start, end] 内自动循环预览
+  // 播放时 60fps 跟随播放头，并在选区 [start, end] 内自动循环
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -265,14 +265,17 @@ export default function VidtrimView({
     return () => cancelAnimationFrame(raf);
   }, [playing, start, end]);
 
-  const seekTo = useCallback((t: number) => {
-    const v = videoRef.current;
-    const clamped = Math.max(0, Math.min(duration || 0, t));
-    setCurTime(clamped);
-    if (v && Number.isFinite(clamped)) {
-      v.currentTime = clamped;
-    }
-  }, [duration]);
+  const seekTo = useCallback(
+    (t: number) => {
+      const v = videoRef.current;
+      const clamped = Math.max(0, Math.min(duration || 0, t));
+      setCurTime(clamped);
+      if (v && Number.isFinite(clamped)) {
+        v.currentTime = clamped;
+      }
+    },
+    [duration],
+  );
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
@@ -286,6 +289,28 @@ export default function VidtrimView({
       v.pause();
     }
   }, [video, start, end]);
+
+  const nudgeStart = useCallback(
+    (delta: number) => {
+      if (!duration) return;
+      const next = Math.max(0, Math.min(end - 0.2, +(start + delta).toFixed(2)));
+      setStart(next);
+      seekTo(next);
+      invalidateOut();
+    },
+    [duration, start, end, seekTo, invalidateOut],
+  );
+
+  const nudgeEnd = useCallback(
+    (delta: number) => {
+      if (!duration) return;
+      const next = Math.min(duration, Math.max(start + 0.2, +(end + delta).toFixed(2)));
+      setEnd(next);
+      seekTo(next);
+      invalidateOut();
+    },
+    [duration, start, end, seekTo, invalidateOut],
+  );
 
   const markStart = useCallback(() => {
     if (!duration) return;
@@ -309,7 +334,7 @@ export default function VidtrimView({
     invalidateOut();
   }, [duration, seekTo, invalidateOut]);
 
-  // 快捷键：空格播放/暂停，I 设起点，O 设终点，左右键微调当前帧
+  // 快捷键：空格播放/暂停，I 设起点，O 设终点，左右键微调
   useEffect(() => {
     if (!active || !video) return;
     const onKey = (e: KeyboardEvent) => {
@@ -336,7 +361,6 @@ export default function VidtrimView({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, video, togglePlay, markStart, markEnd, seekTo, curTime]);
 
-  // 指针拖拽交互（左手柄 / 右手柄 / 整体平移选区 / 点击定位播放头）
   const dragMode = useRef<{ kind: "left" | "right" | "move" | "seek"; initX: number; initStart: number; initEnd: number } | null>(null);
 
   const clientXToTime = (clientX: number) => {
@@ -356,7 +380,13 @@ export default function VidtrimView({
     }
     dragMode.current = { kind, initX: e.clientX, initStart: start, initEnd: end };
     if (kind === "seek") {
-      seekTo(clientXToTime(e.clientX));
+      const t = clientXToTime(e.clientX);
+      seekTo(t);
+      setActiveDrag({ pct: (t / duration) * 100, time: t });
+    } else if (kind === "left") {
+      setActiveDrag({ pct: (start / duration) * 100, time: start });
+    } else if (kind === "right") {
+      setActiveDrag({ pct: (end / duration) * 100, time: end });
     }
   };
 
@@ -370,11 +400,13 @@ export default function VidtrimView({
       const next = Math.max(0, Math.min(d.initEnd - 0.2, d.initStart + dxSec));
       setStart(next);
       seekTo(next);
+      setActiveDrag({ pct: (next / duration) * 100, time: next });
       invalidateOut();
     } else if (d.kind === "right") {
       const next = Math.min(duration, Math.max(d.initStart + 0.2, d.initEnd + dxSec));
       setEnd(next);
       seekTo(next);
+      setActiveDrag({ pct: (next / duration) * 100, time: next });
       invalidateOut();
     } else if (d.kind === "move") {
       const span = d.initEnd - d.initStart;
@@ -382,14 +414,18 @@ export default function VidtrimView({
       setStart(nextStart);
       setEnd(nextStart + span);
       seekTo(nextStart);
+      setActiveDrag({ pct: ((nextStart + span / 2) / duration) * 100, time: nextStart });
       invalidateOut();
     } else {
-      seekTo(clientXToTime(e.clientX));
+      const t = clientXToTime(e.clientX);
+      seekTo(t);
+      setActiveDrag({ pct: (t / duration) * 100, time: t });
     }
   };
 
   const endDrag = () => {
     dragMode.current = null;
+    setActiveDrag(null);
   };
 
   async function ensureExported(): Promise<TrimOut> {
@@ -460,6 +496,7 @@ export default function VidtrimView({
     setSaved(null);
     setErr("");
     void invoke("vidtrim_clear").catch(() => {});
+    onCleared?.();
   }
 
   async function downloadEngine() {
@@ -470,7 +507,6 @@ export default function VidtrimView({
     try {
       const next = await invoke<EngineStatus>("vidtrim_download_engine");
       setEngine(next);
-      // 引擎装好后若已加载视频但还没缩略图，自动补齐缩略图
       if (video && video.thumbs.length === 0) {
         void openVideo(video.src, video.name);
       }
@@ -493,15 +529,15 @@ export default function VidtrimView({
       className={`${narrow ? "grid grid-cols-3 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${video || loading ? "" : "pointer-events-none opacity-0"}`}
       aria-hidden={!video && !loading}
     >
-      <RailButton
+      <button
+        type="button"
         onClick={() => void exportAndSave()}
         disabled={!video || loading || !!working || winNeedsEngine}
-        tone={saved ? "ok" : undefined}
-        working={working === "save"}
-        icon={working === "save" ? <Loader2 size={15} className="animate-spin" /> : saved ? <FolderOpen size={15} /> : <ArrowDownToLine size={15} />}
+        className={`vt-primary-btn ${saved ? "ok" : ""}`}
       >
-        {working === "save" ? "正在剪辑导出…" : saved ? (win ? "在文件夹中显示" : "在访达中显示") : "导出到下载"}
-      </RailButton>
+        {working === "save" ? <Loader2 size={15} className="animate-spin" /> : saved ? <FolderOpen size={15} /> : <ArrowDownToLine size={15} />}
+        <span>{working === "save" ? "正在剪辑导出…" : saved ? (win ? "在文件夹中显示" : "在访达中显示") : "导出到下载"}</span>
+      </button>
       <RailButton
         onClick={() => void exportAndCopy()}
         disabled={!video || loading || !!working || winNeedsEngine}
@@ -512,7 +548,7 @@ export default function VidtrimView({
         {working === "copy" ? "正在导出…" : copied ? "已复制片段" : "复制到剪贴板"}
       </RailButton>
       <RailButton onClick={clear} disabled={!video && !loading} icon={<RefreshCw size={15} />}>
-        换一个视频
+        换个文件
       </RailButton>
       {err && (
         <div className="col-span-3 text-body" style={{ color: "var(--fail)" }}>
@@ -625,9 +661,8 @@ export default function VidtrimView({
         <div className="min-w-0 flex-1">
           {narrow && <div className="mb-[16px]">{actions}</div>}
 
-          {/* 空状态 / 加载中 / 视频预览与时间轴 */}
           {!video ? (
-            <div className="relative h-[clamp(380px,62vh,600px)] overflow-hidden rounded-[14px] bg-fill-search">
+            <div className="relative h-[clamp(380px,62vh,580px)] overflow-hidden rounded-[16px] bg-fill-search">
               {loading ? (
                 <div className="relative flex h-full items-center justify-center">
                   <div className="xc-sweep absolute inset-0" />
@@ -644,10 +679,8 @@ export default function VidtrimView({
                   >
                     <Film size={28} strokeWidth={1.75} className="text-text" />
                   </div>
-                  <div className="text-headline text-text">把视频拖到这里开始剪辑</div>
-                  <div className="mt-[4px] text-body text-text-2">
-                    快速截取 MP4 / MOV / WebM 片段，或直接从「采集工具」点「截取片段」导入
-                  </div>
+                  <div className="text-headline text-text">选择或拖入视频文件</div>
+                  <div className="mt-[4px] text-body text-text-2">支持 MP4 / MOV / M4V / WebM / MKV</div>
                   <div className="mt-[20px]">
                     <button
                       type="button"
@@ -660,25 +693,10 @@ export default function VidtrimView({
                   </div>
                 </div>
               )}
-
-              <AnimatePresence>
-                {dragOver && (
-                  <motion.div
-                    className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[14px] bg-[rgba(10,132,255,0.08)]"
-                    style={{ boxShadow: "inset 0 0 0 2px var(--accent)" }}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                  >
-                    <span className="rounded-full bg-accent px-[14px] py-[6px] text-body font-medium text-white">松开载入视频</span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
           ) : (
             <div>
-              {/* 预览画布 */}
+              {/* 影院预览画布 */}
               <div className="vt-stage">
                 <video
                   ref={videoRef}
@@ -736,82 +754,100 @@ export default function VidtrimView({
                 <AnimatePresence>
                   {dragOver && (
                     <motion.div
-                      className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[14px] bg-[rgba(10,132,255,0.14)]"
+                      className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[16px] bg-[rgba(10,132,255,0.14)]"
                       style={{ boxShadow: "inset 0 0 0 2px var(--accent)" }}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.15 }}
                     >
-                      <span className="rounded-full bg-accent px-[14px] py-[6px] text-body font-medium text-white">松开切换视频</span>
+                      <span className="rounded-full bg-accent px-[14px] py-[6px] text-body font-medium text-white">
+                        {dragOver === "image" ? "松开切换到图片处理" : "松开切换剪辑视频"}
+                      </span>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
 
-              {/* 底部胶片时间轴与双柄选区 */}
+              {/* 胶片时间轴与双柄选区 */}
               <div className="vt-timeline-wrap">
-                <div
-                  ref={trackRef}
-                  className="vt-track"
-                  onPointerDown={(e) => beginDrag("seek", e)}
-                  onPointerMove={onPointerMove}
-                  onPointerUp={endDrag}
-                  onPointerCancel={endDrag}
-                >
-                  <div className="vt-thumbs">
-                    {video.thumbs.length > 0 ? (
-                      video.thumbs.map((t, i) => <img key={i} src={fileSrc(t)} alt="" draggable={false} className="vt-thumb" />)
-                    ) : (
-                      <div
-                        className="h-full w-full"
-                        style={{
-                          background: "linear-gradient(90deg, rgba(10,132,255,0.12) 0%, rgba(191,90,242,0.12) 50%, rgba(48,209,88,0.12) 100%)",
-                        }}
-                      />
-                    )}
-                  </div>
+                <div className="vt-track-outer">
+                  {activeDrag && (
+                    <div
+                      className="vt-drag-tip"
+                      style={{ left: `${Math.max(8, Math.min(92, activeDrag.pct))}%` }}
+                    >
+                      {fmtTime(activeDrag.time)}
+                    </div>
+                  )}
 
-                  {/* 选区外暗幕 */}
-                  <div className="vt-curtain" style={{ left: 0, width: `${startPct}%` }} />
-                  <div className="vt-curtain" style={{ left: `${endPct}%`, right: 0 }} />
-
-                  {/* 选区框（拖中间整体平移，拖左右手柄调起止点） */}
                   <div
-                    className="vt-selection"
-                    style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
-                    onPointerDown={(e) => beginDrag("move", e)}
+                    ref={trackRef}
+                    className="vt-track"
+                    onPointerDown={(e) => beginDrag("seek", e)}
                     onPointerMove={onPointerMove}
                     onPointerUp={endDrag}
                     onPointerCancel={endDrag}
                   >
-                    <div
-                      className="vt-handle left"
-                      title="拖动调整开始时间"
-                      onPointerDown={(e) => beginDrag("left", e)}
-                      onPointerMove={onPointerMove}
-                      onPointerUp={endDrag}
-                      onPointerCancel={endDrag}
-                    />
-                    <div
-                      className="vt-handle right"
-                      title="拖动调整结束时间"
-                      onPointerDown={(e) => beginDrag("right", e)}
-                      onPointerMove={onPointerMove}
-                      onPointerUp={endDrag}
-                      onPointerCancel={endDrag}
-                    />
-                  </div>
+                    <div className="vt-thumbs">
+                      {video.thumbs.length > 0 ? (
+                        video.thumbs.map((t, i) => <img key={i} src={fileSrc(t)} alt="" draggable={false} className="vt-thumb" />)
+                      ) : (
+                        <div
+                          className="h-full w-full"
+                          style={{
+                            background: "linear-gradient(90deg, rgba(10,132,255,0.14) 0%, rgba(191,90,242,0.14) 50%, rgba(48,209,88,0.14) 100%)",
+                          }}
+                        />
+                      )}
+                    </div>
 
-                  {/* 实时播放头 */}
-                  <div className="vt-playhead" style={{ left: `${playPct}%` }} />
+                    <div className="vt-curtain" style={{ left: 0, width: `${startPct}%` }} />
+                    <div className="vt-curtain" style={{ left: `${endPct}%`, right: 0 }} />
+
+                    <div
+                      className="vt-selection"
+                      style={{ left: `${startPct}%`, width: `${Math.max(0.5, endPct - startPct)}%` }}
+                      onPointerDown={(e) => beginDrag("move", e)}
+                      onPointerMove={onPointerMove}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                    >
+                      <div
+                        className="vt-handle left"
+                        title="拖动调整起点"
+                        onPointerDown={(e) => beginDrag("left", e)}
+                        onPointerMove={onPointerMove}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
+                      />
+                      <div
+                        className="vt-handle right"
+                        title="拖动调整终点"
+                        onPointerDown={(e) => beginDrag("right", e)}
+                        onPointerMove={onPointerMove}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
+                      />
+                    </div>
+
+                    <div className="vt-playhead" style={{ left: `${playPct}%` }} />
+                  </div>
                 </div>
 
-                {/* 起止时间 + 已选时长 */}
+                {/* 精确时间微调栏 */}
                 <div className="vt-time-bar">
                   <div className="vt-time-group">
                     <span>起点</span>
-                    <span className="vt-time-chip">{fmtTime(start)}</span>
+                    <div className="vt-stepper">
+                      <button type="button" className="vt-step-btn" onClick={() => nudgeStart(-0.1)} title="起点 -0.1 秒">
+                        −
+                      </button>
+                      <span className="vt-time-chip">{fmtTime(start)}</span>
+                      <button type="button" className="vt-step-btn" onClick={() => nudgeStart(0.1)} title="起点 +0.1 秒">
+                        +
+                      </button>
+                    </div>
                     <button type="button" className="vt-mark-btn" onClick={markStart} title="将当前画面设为起点 (I)">
                       设为当前
                     </button>
@@ -824,7 +860,15 @@ export default function VidtrimView({
                       设为当前
                     </button>
                     <span>终点</span>
-                    <span className="vt-time-chip">{fmtTime(end)}</span>
+                    <div className="vt-stepper">
+                      <button type="button" className="vt-step-btn" onClick={() => nudgeEnd(-0.1)} title="终点 -0.1 秒">
+                        −
+                      </button>
+                      <span className="vt-time-chip">{fmtTime(end)}</span>
+                      <button type="button" className="vt-step-btn" onClick={() => nudgeEnd(0.1)} title="终点 +0.1 秒">
+                        +
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

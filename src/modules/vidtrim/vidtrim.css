@@ -1,13 +1,13 @@
-/* 视频剪辑（媒体工具）专属样式：影院级暗底预览 + 胶片时间轴双柄选区 */
+/* 视频剪辑（媒体工具）专属样式：影院级暗底预览 + 胶片时间轴双柄选区 + 拖拽浮标 */
 
 .vt-stage {
   position: relative;
   width: 100%;
-  height: clamp(280px, 47vh, 470px);
-  border-radius: 14px;
+  height: clamp(290px, 48vh, 470px);
+  border-radius: 16px;
   overflow: hidden;
-  background: #0c0c0f;
-  box-shadow: inset 0 0 0 0.5px var(--line);
+  background: radial-gradient(100% 100% at 50% 0%, #19191f 0%, #0b0b0e 100%);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.14);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -31,13 +31,13 @@
 }
 
 .vt-center-play-badge {
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   border-radius: 9999px;
-  background: rgba(0, 0, 0, 0.52);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+  background: rgba(16, 16, 20, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 0 0 0.5px rgba(255, 255, 255, 0.24);
   color: #ffffff;
   display: grid;
   place-items: center;
@@ -63,9 +63,9 @@
   height: 30px;
   padding: 0 10px;
   border-radius: 9999px;
-  background: rgba(16, 16, 20, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(18, 18, 22, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
   color: #ffffff;
   font-size: 12px;
@@ -78,7 +78,7 @@
   width: 24px;
   height: 24px;
   border-radius: 9999px;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.92);
   transition: background-color 120ms var(--ease);
 }
 .vt-hud-btn:hover {
@@ -87,17 +87,40 @@
 
 /* 胶片时间轴选区条 */
 .vt-timeline-wrap {
-  margin-top: 14px;
+  margin-top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
   user-select: none;
+}
+
+.vt-track-outer {
+  position: relative;
+  padding-top: 2px;
+}
+
+.vt-drag-tip {
+  position: absolute;
+  top: -28px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 12px rgba(10, 132, 255, 0.35);
+  pointer-events: none;
+  z-index: 6;
+  white-space: nowrap;
 }
 
 .vt-track {
   position: relative;
-  height: 58px;
-  border-radius: 12px;
+  height: 62px;
+  border-radius: 13px;
   overflow: hidden;
   background: var(--fill-search);
   box-shadow: inset 0 0 0 0.5px var(--line);
@@ -124,7 +147,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.56);
+  background: rgba(0, 0, 0, 0.58);
   pointer-events: none;
 }
 
@@ -145,7 +168,7 @@
   position: absolute;
   top: -2.5px;
   bottom: -2.5px;
-  width: 14px;
+  width: 15px;
   background: var(--accent);
   display: flex;
   align-items: center;
@@ -153,21 +176,25 @@
   cursor: ew-resize;
   z-index: 3;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  transition: filter 120ms var(--ease);
+}
+.vt-handle:hover {
+  filter: brightness(1.08);
 }
 .vt-handle.left {
   left: 0;
-  border-radius: 8px 0 0 8px;
+  border-radius: 9px 0 0 9px;
 }
 .vt-handle.right {
   right: 0;
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 9px 9px 0;
 }
 .vt-handle::after {
   content: "";
   width: 2.5px;
-  height: 18px;
+  height: 20px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
 }
 
 .vt-playhead {
@@ -196,6 +223,7 @@
 
 .vt-time-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -206,13 +234,40 @@
 .vt-time-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+}
+
+.vt-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9999px;
+  background: var(--fill-search);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+.vt-step-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+.vt-step-btn:hover {
+  background: var(--fill-selected);
+  color: var(--text);
 }
 
 .vt-time-chip {
+  padding: 0 5px;
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -235,8 +290,8 @@
 .vt-dur-pill {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 10px;
+  height: 24px;
+  padding: 0 11px;
   border-radius: 9999px;
   background: color-mix(in srgb, var(--accent) 13%, transparent);
   color: var(--accent);
@@ -245,9 +300,38 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 主导出按钮（蓝色主调，导出后切柔和绿色） */
+.vt-primary-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  width: 100%;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent);
+  transition: filter 140ms var(--ease), background-color 140ms var(--ease), opacity 140ms var(--ease);
+}
+.vt-primary-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.vt-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.vt-primary-btn.ok {
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--ok) 32%, transparent);
+}
+
 .vt-engine-box {
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 13px;
   background: color-mix(in srgb, var(--accent) 9%, var(--bg-sub));
   box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 26%, var(--line));
   display: flex;

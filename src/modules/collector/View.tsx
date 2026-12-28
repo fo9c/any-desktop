@@ -8,11 +8,11 @@ import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowDownToLine, Check, Copy, FolderOpen, Link2, Loader2, Plus, Scissors } from "lucide-react";
+import { ArrowDownToLine, Check, Copy, FolderOpen, Link2, Loader2, Plus, Scissors, Sparkles } from "lucide-react";
 import { PageLayout } from "../../ui";
 import { BiliMark, DouyinMark, XMark, YouTubeMark } from "../../ui/BrandMarks";
 import { navigateTo } from "../../lib/navigate";
-import { setPendingVideo } from "../../lib/pendingVideo";
+import { setPendingImage, setPendingVideo } from "../../lib/pendingVideo";
 import { useOnPageActivate, usePageActive } from "../../lib/pageActive";
 import { useScrollContainer } from "../../lib/scrollContainer";
 import type { ModuleDef } from "../../core/types";
@@ -424,18 +424,27 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
   const saveLabel = busy?.kind === "save" ? waitLabel : lastSaved ? "在访达中显示" : count > 1 ? "全部保存到下载" : "保存到下载";
   const copyLabel = busy?.kind === "copy" ? waitLabel : copied ? "已复制" : count > 1 ? `复制全部 ${count} 项` : "复制到剪贴板";
 
-  // 当前采集内容是否包含视频，以及已缓存/已下载的本地路径
-  const videoInfo: { path: string | null; title: string; index: number | null } | null = (() => {
+  // 当前采集内容是否可直接交给「媒体工具」（视频 → 自动进视频剪辑；图片 → 自动进图片处理）
+  const mediaTarget: { kind: "video" | "image"; path: string | null; title: string; index: number | null } | null = (() => {
     if (!item) return null;
-    if (item.platform === "bili") return { path: item.local?.file?.path ?? lastSaved, title: item.video.title, index: null };
-    if (item.platform === "youtube") return { path: item.local?.file?.path ?? lastSaved, title: item.video.title, index: null };
-    if (item.platform === "douyin" && item.work.kind === "video") {
-      return { path: item.local?.files?.[0]?.path ?? lastSaved, title: item.work.desc || item.work.id, index: 0 };
+    if (item.platform === "bili") return { kind: "video", path: item.local?.file?.path ?? lastSaved, title: item.video.title, index: null };
+    if (item.platform === "youtube") return { kind: "video", path: item.local?.file?.path ?? lastSaved, title: item.video.title, index: null };
+    if (item.platform === "douyin") {
+      if (item.work.kind === "video") {
+        return { kind: "video", path: item.local?.files?.[0]?.path ?? lastSaved, title: item.work.desc || item.work.id, index: 0 };
+      }
+      if (item.work.images.length > 0) {
+        return { kind: "image", path: item.local?.files?.[0]?.path ?? lastSaved, title: item.work.desc || item.work.id, index: 0 };
+      }
     }
     if (item.platform === "x") {
-      const idx = item.post.media.findIndex((m) => m.kind === "video" || m.kind === "gif");
-      if (idx >= 0) {
-        return { path: item.local?.files?.[idx]?.path ?? lastSaved, title: item.post.author || item.post.id, index: idx };
+      const vIdx = item.post.media.findIndex((m) => m.kind === "video" || m.kind === "gif");
+      if (vIdx >= 0) {
+        return { kind: "video", path: item.local?.files?.[vIdx]?.path ?? lastSaved, title: item.post.author || item.post.id, index: vIdx };
+      }
+      const pIdx = item.post.media.findIndex((m) => m.kind === "photo");
+      if (pIdx >= 0) {
+        return { kind: "image", path: item.local?.files?.[pIdx]?.path ?? lastSaved, title: item.post.author || item.post.id, index: pIdx };
       }
     }
     return null;
@@ -443,15 +452,18 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
 
   const [trimming, setTrimming] = useState(false);
 
-  async function sendToTrim() {
-    if (!videoInfo || !item || busy || trimming) return;
+  async function sendToMediaTool() {
+    if (!mediaTarget || !item || busy || trimming) return;
     setActionErr("");
-    if (videoInfo.path) {
-      setPendingVideo(videoInfo.path, videoInfo.title);
+    const route = (p: string) => {
+      if (mediaTarget.kind === "video") setPendingVideo(p, mediaTarget.title);
+      else setPendingImage(p, mediaTarget.title);
       navigateTo("image");
+    };
+    if (mediaTarget.path) {
+      route(mediaTarget.path);
       return;
     }
-    // 尚未下载到本地缓存时，先自动下载一份，下完立即跳转剪辑
     setTrimming(true);
     try {
       let path: string | null = null;
@@ -464,14 +476,13 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
       } else if (item.platform === "douyin") {
         const files = await invoke<DSaved[]>("douyin_save", { work: item.work, indices: [0] });
         path = files[0]?.path ?? null;
-      } else if (item.platform === "x" && videoInfo.index != null) {
-        const files = await invoke<XSaved[]>("collector_save", { post: item.post, indices: [videoInfo.index] });
+      } else if (item.platform === "x" && mediaTarget.index != null) {
+        const files = await invoke<XSaved[]>("collector_save", { post: item.post, indices: [mediaTarget.index] });
         path = files[0]?.path ?? null;
       }
       if (path) {
         setLastSaved(path);
-        setPendingVideo(path, videoInfo.title);
-        navigateTo("image");
+        route(path);
       }
     } catch (e) {
       setActionErr(String(e));
@@ -500,18 +511,26 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
       >
         {copyLabel}
       </RailButton>
-      {videoInfo && (
+      {mediaTarget && (
         <RailButton
-          onClick={() => void sendToTrim()}
+          onClick={() => void sendToMediaTool()}
           disabled={!!busy || trimming}
           working={trimming}
-          icon={trimming ? <Loader2 size={15} className="animate-spin" /> : <Scissors size={15} />}
+          icon={
+            trimming ? (
+              <Loader2 size={15} className="animate-spin" />
+            ) : mediaTarget.kind === "video" ? (
+              <Scissors size={15} />
+            ) : (
+              <Sparkles size={15} />
+            )
+          }
         >
-          {trimming ? "正在准备视频…" : "截取片段"}
+          {trimming ? "正在准备素材…" : mediaTarget.kind === "video" ? "去剪辑视频" : "去处理图片"}
         </RailButton>
       )}
       {actionErr && (
-        <div className="col-span-2 text-body" style={{ color: "var(--fail)" }}>
+        <div className="col-span-2 whitespace-pre-line text-body" style={{ color: "var(--fail)" }}>
           {actionErr}
         </div>
       )}
@@ -624,7 +643,7 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
                 exit={{ opacity: 0, height: 0 }}
                 className="overflow-hidden"
               >
-                <div className="pl-[16px] pt-[8px] text-body" style={{ color: "var(--fail)" }}>
+                <div className="pl-[16px] pt-[8px] whitespace-pre-line text-body leading-[20px]" style={{ color: "var(--fail)" }}>
                   {error}
                 </div>
               </motion.div>

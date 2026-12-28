@@ -52,7 +52,7 @@ export const CHECKER: React.CSSProperties = {
   backgroundSize: "16px 16px",
 };
 
-export default function MatteView({ module, bar }: { module: ModuleDef; bar?: React.ReactNode }) {
+export default function MatteView({ module, bar, onCleared }: { module: ModuleDef; bar?: React.ReactNode; onCleared?: () => void }) {
   const [res, setRes] = useState<MatteOut | null>(last);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -127,6 +127,7 @@ export default function MatteView({ module, bar }: { module: ModuleDef; bar?: Re
     setErr("");
     setSaved(null);
     void invoke("matte_clear").catch(() => {});
+    onCleared?.();
   }
 
   const takeRef = useRef(take);

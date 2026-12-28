@@ -1,0 +1,252 @@
+/* 媒体工具统一入口：无多余分栏、通透光感画布、智能自动识别图片/视频 */
+
+.mh-stage {
+  position: relative;
+  min-height: clamp(440px, 68vh, 640px);
+  border-radius: 20px;
+  padding: 36px 28px 28px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  background:
+    radial-gradient(90% 80% at 15% 0%, color-mix(in srgb, var(--accent) 10%, transparent) 0%, transparent 62%),
+    radial-gradient(80% 90% at 88% 100%, color-mix(in srgb, var(--series-2) 9%, transparent) 0%, transparent 60%),
+    var(--bg-sub);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+@media (prefers-color-scheme: dark) {
+  .mh-stage {
+    background:
+      radial-gradient(90% 80% at 15% 0%, color-mix(in srgb, var(--accent) 16%, transparent) 0%, transparent 64%),
+      radial-gradient(80% 90% at 88% 100%, color-mix(in srgb, var(--series-2) 13%, transparent) 0%, transparent 62%),
+      #232327;
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  }
+}
+
+.mh-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  max-width: 480px;
+}
+
+/* 双媒体层叠徽标 */
+.mh-emblem {
+  position: relative;
+  width: 82px;
+  height: 70px;
+  margin-bottom: 22px;
+}
+
+.mh-emblem-card {
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  transition: transform 240ms var(--ease);
+}
+
+.mh-emblem-card.img {
+  left: 4px;
+  top: 4px;
+  transform: rotate(-8deg);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 18%, var(--bg)) 0%, color-mix(in srgb, var(--accent) 8%, var(--bg-sub)) 100%);
+  box-shadow: 0 8px 20px rgba(10, 132, 255, 0.14), inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 28%, var(--line));
+  color: var(--accent);
+}
+
+.mh-emblem-card.vid {
+  right: 4px;
+  bottom: 2px;
+  transform: rotate(7deg);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--series-2) 18%, var(--bg)) 0%, color-mix(in srgb, var(--series-2) 8%, var(--bg-sub)) 100%);
+  box-shadow: 0 8px 20px rgba(191, 90, 242, 0.14), inset 0 0 0 0.5px color-mix(in srgb, var(--series-2) 28%, var(--line));
+  color: var(--series-2);
+}
+
+.mh-stage:hover .mh-emblem-card.img {
+  transform: rotate(-11deg) translate(-2px, -1px);
+}
+.mh-stage:hover .mh-emblem-card.vid {
+  transform: rotate(10deg) translate(2px, 1px);
+}
+
+.mh-title {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.mh-sub {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+
+.mh-actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.mh-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 32%, transparent);
+  transition: filter 140ms var(--ease), transform 140ms var(--ease);
+}
+.mh-btn-primary:hover {
+  filter: brightness(1.06);
+}
+.mh-btn-primary:active {
+  transform: scale(0.98);
+}
+
+.mh-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--line), 0 2px 6px rgba(0, 0, 0, 0.04);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 140ms var(--ease), transform 140ms var(--ease);
+}
+.mh-btn-secondary:hover {
+  background: var(--bg);
+}
+.mh-btn-secondary:active {
+  transform: scale(0.98);
+}
+
+@media (prefers-color-scheme: dark) {
+  .mh-btn-secondary {
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  }
+  .mh-btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.13);
+  }
+}
+
+.mh-kbd {
+  margin-left: 2px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--fill-search);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.mh-err {
+  margin-top: 14px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--fail) 12%, transparent);
+  color: var(--fail);
+  font-size: 12px;
+}
+
+/* 底部双能力柔卡 */
+.mh-caps {
+  width: 100%;
+  max-width: 620px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mh-cap-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 56%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+@media (prefers-color-scheme: dark) {
+  .mh-cap-card {
+    background: rgba(255, 255, 255, 0.045);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  }
+}
+
+.mh-cap-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.mh-cap-icon.img {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+}
+.mh-cap-icon.vid {
+  background: color-mix(in srgb, var(--series-2) 14%, transparent);
+  color: var(--series-2);
+}
+
+.mh-cap-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 17px;
+}
+
+.mh-cap-desc {
+  font-size: 11.5px;
+  color: var(--text-2);
+  margin-top: 2px;
+  line-height: 16px;
+}
+
+.mh-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: var(--fill-search);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.mh-back-btn:hover {
+  background: var(--fill-selected);
+  color: var(--text);
+}

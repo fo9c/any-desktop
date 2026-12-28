@@ -50,7 +50,7 @@ let lastOpts: Opts = { format: "jpg", quality: "75", side: "0", meta: "strip" };
 
 const FMT_LABEL: Record<Fmt, string> = { jpg: "JPG", png: "PNG", webp: "WebP", heic: "HEIC", avif: "AVIF" };
 
-export default function ImgconvView({ module, bar }: { module: ModuleDef; bar?: React.ReactNode }) {
+export default function ImgconvView({ module, bar, onCleared }: { module: ModuleDef; bar?: React.ReactNode; onCleared?: () => void }) {
   const [res, setRes] = useState<ConvOut | null>(last);
   const [opts, setOpts] = useState<Opts>(lastOpts);
   const [busy, setBusy] = useState(false);
@@ -124,6 +124,7 @@ export default function ImgconvView({ module, bar }: { module: ModuleDef; bar?: 
     setErr("");
     setSaved(null);
     void invoke("imgtool_clear", { tool: "imgconv" }).catch(() => {});
+    onCleared?.();
   }
 
   async function save() {

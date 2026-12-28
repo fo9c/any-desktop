@@ -530,3 +530,42 @@ pub fn vidtrim_clear(app: AppHandle) -> Result<(), String> {
     clean_dir(&work_dir(&app)?, None);
     Ok(())
 }
+
+#[derive(Serialize)]
+pub struct PastedMedia {
+    /// "image" | "video"
+    pub kind: &'static str,
+    pub path: String,
+    pub name: String,
+}
+
+const IMG_EXTS: [&str; 11] = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "avif"];
+const VID_EXTS: [&str; 5] = ["mp4", "mov", "m4v", "webm", "mkv"];
+
+/// 统一媒体剪贴板读取：支持访达/资源管理器里复制的图片或视频文件，也支持截图/网页复制的位图。
+#[tauri::command]
+pub async fn media_paste(app: AppHandle) -> Result<PastedMedia, String> {
+    let dir = app.state::<Paths>().cache.join("media-paste");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let p = super::media_compat::paste_image(&app, dir)
+        .map_err(|_| "剪贴板里没有图片或视频文件（可先在访达/文件夹中复制文件，或直接截图）".to_string())?;
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let kind = if VID_EXTS.contains(&ext.as_str()) {
+        "video"
+    } else if IMG_EXTS.contains(&ext.as_str()) {
+        "image"
+    } else {
+        return Err(format!("剪贴板中的文件（.{ext}）暂不支持作为图片或视频导入"));
+    };
+    let path_str = p.to_string_lossy().into_owned();
+    let name = if path_str.contains("clipboard-") || path_str.contains("clip-") {
+        "剪贴板图片".to_string()
+    } else {
+        stem_of(&p, None)
+    };
+    Ok(PastedMedia { kind, path: path_str, name })
+}

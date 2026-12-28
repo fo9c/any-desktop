@@ -142,6 +142,19 @@ fn client() -> &'static reqwest::Client {
     })
 }
 
+/// 面向 FxTwitter / VxTwitter 公共 JSON API 的专用客户端：使用真实应用 UA，避免伪装浏览器 UA 触发 Cloudflare 质询拦截。
+fn api_client() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(20))
+            .user_agent("AnyDesktop/1.0")
+            .build()
+            .expect("无法创建 API 客户端")
+    })
+}
+
 /// 从各种链接里取出帖子 ID：x.com / twitter.com / mobile / i/status / 带分享参数 / /photo/1 /video/1。
 pub fn parse_id(input: &str) -> Option<String> {
     let s = input.trim();
@@ -307,40 +320,63 @@ fn parse_post(id: &str, d: &Value) -> Result<Post, String> {
 
 // 备用线路 1：向 FxTwitter 提交公开帖子 ID。
 async fn fallback_fx(id: &str) -> Result<Post, String> {
-    let response = client()
+    let response = api_client()
         .get(format!("https://api.fxtwitter.com/i/status/{id}"))
+        .header("Accept", "application/json")
         .send()
         .await
         .map_err(net_err)?;
+    let code = response.status().as_u16();
     if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status().as_u16()));
+        return Err(if code == 404 {
+            "404（未找到/受限）".into()
+        } else {
+            format!("HTTP {code}")
+        });
     }
     let body: Value = serde_json::from_str(&response.text().await.map_err(net_err)?)
-        .map_err(|_| "返回数据无效".to_string())?;
+        .map_err(|_| "返回非 JSON 数据".to_string())?;
     parse_fx(id, &body["tweet"])
 }
 
-// 备用线路 2：向 VxTwitter 提交公开帖子 ID（当官方嵌入接口与 FxTwitter 同时失效时兜底）。
+// 备用线路 2：向 VxTwitter 提交公开帖子 ID（必须使用应用 UA 而非浏览器 UA，否则会被 Cloudflare 拦截）。
 async fn fallback_vx(id: &str) -> Result<Post, String> {
-    let response = client()
+    let response = api_client()
         .get(format!("https://api.vxtwitter.com/i/status/{id}"))
+        .header("Accept", "application/json")
         .send()
         .await
         .map_err(net_err)?;
+    let code = response.status().as_u16();
     if !response.status().is_success() {
-        return Err(format!("HTTP {}", response.status().as_u16()));
+        return Err(if code == 404 {
+            "404（未找到/受限）".into()
+        } else {
+            format!("HTTP {code}")
+        });
     }
     let body: Value = serde_json::from_str(&response.text().await.map_err(net_err)?)
-        .map_err(|_| "返回数据无效".to_string())?;
+        .map_err(|_| "返回非 JSON 数据".to_string())?;
     parse_vx(id, &body)
 }
 
-async fn fallback(id: &str) -> Result<Post, String> {
+async fn fallback_with_reason(id: &str, primary_reason: &str, likely_restricted: bool) -> Result<Post, String> {
     match fallback_fx(id).await {
         Ok(post) => Ok(post),
-        Err(fx_err) => fallback_vx(id)
-            .await
-            .map_err(|vx_err| format!("FxTwitter({fx_err}) / VxTwitter({vx_err})")),
+        Err(fx_err) => match fallback_vx(id).await {
+            Ok(post) => Ok(post),
+            Err(vx_err) => {
+                let both_not_found = fx_err.contains("404") && vx_err.contains("404");
+                let summary = if likely_restricted || both_not_found {
+                    "该帖子可能为敏感/需登录可见内容、私密账号或已被删除"
+                } else {
+                    "三条解析接口均未返回有效数据（可能受接口限流、风控或代理网络波动影响）"
+                };
+                Err(format!(
+                    "{summary}。\n详细原因：X 主接口 {primary_reason}；FxTwitter {fx_err}；VxTwitter {vx_err}"
+                ))
+            }
+        },
     }
 }
 
@@ -457,26 +493,36 @@ fn parse_vx(id: &str, t: &Value) -> Result<Post, String> {
 async fn fetch_post(link: &str) -> Result<Post, String> {
     let id = parse_id(link).ok_or("没有识别出帖子链接，请粘贴 x.com 或 twitter.com 的帖子地址")?;
     let url = format!("https://cdn.syndication.twimg.com/tweet-result?id={id}&token={}&lang=zh-cn", token(&id));
-    let resp = client().get(&url).send().await.map_err(net_err)?;
-    let status = resp.status();
-    if status.as_u16() == 403 || status.as_u16() == 429 || status.is_server_error() {
-        return fallback(&id)
-            .await
-            .map_err(|e| format!("X 接口返回 HTTP {}，备用线路解析失败：{e}", status.as_u16()));
+    let resp = match client().get(&url).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            let reason = net_err(e);
+            return fallback_with_reason(&id, &reason, false).await;
+        }
+    };
+    let code = resp.status().as_u16();
+    if code == 403 {
+        return fallback_with_reason(&id, "HTTP 403（拒绝公开嵌入，可能为敏感/需登录帖或接口限流）", false).await;
     }
-    if status.as_u16() == 404 {
-        return fallback(&id).await.map_err(|_| "没有找到这条帖子，可能已被删除".to_string());
+    if code == 404 {
+        return fallback_with_reason(&id, "HTTP 404（未找到）", true).await;
     }
-    if !status.is_success() {
-        return Err(format!("X 接口返回 HTTP {}", status.as_u16()));
+    if code == 429 || resp.status().is_server_error() {
+        return fallback_with_reason(&id, &format!("HTTP {code}（接口繁忙/限流）"), false).await;
+    }
+    if !resp.status().is_success() {
+        return fallback_with_reason(&id, &format!("HTTP {code}"), false).await;
     }
     let text = resp.text().await.map_err(net_err)?;
-    let d: Value = serde_json::from_str(&text).map_err(|_| "X 接口返回的不是有效数据".to_string())?;
-    if d.as_object().map(|o| o.is_empty()).unwrap_or(true) || d["__typename"].as_str() == Some("TweetTombstone") {
-        if let Ok(post) = fallback(&id).await {
-            return Ok(post);
-        }
-        return Err("这条帖子不公开（私密账号、敏感内容或已删除），目前只支持公开帖子".into());
+    let d: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(_) => return fallback_with_reason(&id, "返回非 JSON 数据", false).await,
+    };
+    if d.as_object().map(|o| o.is_empty()).unwrap_or(true) {
+        return fallback_with_reason(&id, "返回空对象（常为敏感/年龄限制或私密帖）", true).await;
+    }
+    if d["__typename"].as_str() == Some("TweetTombstone") {
+        return fallback_with_reason(&id, "返回 TweetTombstone（敏感内容、私密账号或已删除）", true).await;
     }
     parse_post(&id, &d)
 }
