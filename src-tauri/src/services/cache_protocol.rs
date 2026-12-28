@@ -127,6 +127,8 @@ fn mime_of(p: &Path) -> &'static str {
         Some("gif") => "image/gif",
         Some("mp4" | "m4v") => "video/mp4",
         Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
+        Some("mkv") => "video/x-matroska",
         _ => "application/octet-stream",
     }
 }

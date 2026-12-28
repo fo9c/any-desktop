@@ -8,9 +8,11 @@ import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowDownToLine, Check, Copy, FolderOpen, Link2, Loader2, Plus } from "lucide-react";
+import { ArrowDownToLine, Check, Copy, FolderOpen, Link2, Loader2, Plus, Scissors } from "lucide-react";
 import { PageLayout } from "../../ui";
 import { BiliMark, DouyinMark, XMark, YouTubeMark } from "../../ui/BrandMarks";
+import { navigateTo } from "../../lib/navigate";
+import { setPendingVideo } from "../../lib/pendingVideo";
 import { useOnPageActivate, usePageActive } from "../../lib/pageActive";
 import { useScrollContainer } from "../../lib/scrollContainer";
 import type { ModuleDef } from "../../core/types";
@@ -422,11 +424,67 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
   const saveLabel = busy?.kind === "save" ? waitLabel : lastSaved ? "在访达中显示" : count > 1 ? "全部保存到下载" : "保存到下载";
   const copyLabel = busy?.kind === "copy" ? waitLabel : copied ? "已复制" : count > 1 ? `复制全部 ${count} 项` : "复制到剪贴板";
 
+  // 当前采集内容是否包含视频，以及已缓存/已下载的本地路径
+  const videoInfo: { path: string | null; title: string; index: number | null } | null = (() => {
+    if (!item) return null;
+    if (item.platform === "bili") return { path: item.local?.file?.path ?? lastSaved, title: item.video.title, index: null };
+    if (item.platform === "youtube") return { path: item.local?.file?.path ?? lastSaved, title: item.video.title, index: null };
+    if (item.platform === "douyin" && item.work.kind === "video") {
+      return { path: item.local?.files?.[0]?.path ?? lastSaved, title: item.work.desc || item.work.id, index: 0 };
+    }
+    if (item.platform === "x") {
+      const idx = item.post.media.findIndex((m) => m.kind === "video" || m.kind === "gif");
+      if (idx >= 0) {
+        return { path: item.local?.files?.[idx]?.path ?? lastSaved, title: item.post.author || item.post.id, index: idx };
+      }
+    }
+    return null;
+  })();
+
+  const [trimming, setTrimming] = useState(false);
+
+  async function sendToTrim() {
+    if (!videoInfo || !item || busy || trimming) return;
+    setActionErr("");
+    if (videoInfo.path) {
+      setPendingVideo(videoInfo.path, videoInfo.title);
+      navigateTo("image");
+      return;
+    }
+    // 尚未下载到本地缓存时，先自动下载一份，下完立即跳转剪辑
+    setTrimming(true);
+    try {
+      let path: string | null = null;
+      if (item.platform === "bili") {
+        const f = await invoke<BSaved>("bili_save", { video: item.video });
+        path = f.path;
+      } else if (item.platform === "youtube") {
+        const f = await invoke<YSaved>("youtube_save", { video: item.video });
+        path = f.path;
+      } else if (item.platform === "douyin") {
+        const files = await invoke<DSaved[]>("douyin_save", { work: item.work, indices: [0] });
+        path = files[0]?.path ?? null;
+      } else if (item.platform === "x" && videoInfo.index != null) {
+        const files = await invoke<XSaved[]>("collector_save", { post: item.post, indices: [videoInfo.index] });
+        path = files[0]?.path ?? null;
+      }
+      if (path) {
+        setLastSaved(path);
+        setPendingVideo(path, videoInfo.title);
+        navigateTo("image");
+      }
+    } catch (e) {
+      setActionErr(String(e));
+    } finally {
+      setTrimming(false);
+    }
+  }
+
   const actions = (
     <div className={narrow ? "grid grid-cols-2 gap-[8px]" : "flex flex-col gap-[8px]"}>
       <RailButton
         onClick={() => (lastSaved ? invoke("collector_reveal", { path: lastSaved }) : run("save", []))}
-        disabled={!item || !!busy}
+        disabled={!item || !!busy || trimming}
         tone={lastSaved ? "ok" : undefined}
         working={busy?.kind === "save"}
         icon={busy?.kind === "save" ? <Loader2 size={15} className="animate-spin" /> : lastSaved ? <FolderOpen size={15} /> : <ArrowDownToLine size={15} />}
@@ -435,13 +493,23 @@ export default function CollectorView({ module }: { module: ModuleDef }) {
       </RailButton>
       <RailButton
         onClick={() => run("copy", [])}
-        disabled={!item || !!busy}
+        disabled={!item || !!busy || trimming}
         tone={copied ? "ok" : undefined}
         working={busy?.kind === "copy"}
         icon={busy?.kind === "copy" ? <Loader2 size={15} className="animate-spin" /> : copied ? <Check size={15} /> : <Copy size={15} />}
       >
         {copyLabel}
       </RailButton>
+      {videoInfo && (
+        <RailButton
+          onClick={() => void sendToTrim()}
+          disabled={!!busy || trimming}
+          working={trimming}
+          icon={trimming ? <Loader2 size={15} className="animate-spin" /> : <Scissors size={15} />}
+        >
+          {trimming ? "正在准备视频…" : "截取片段"}
+        </RailButton>
+      )}
       {actionErr && (
         <div className="col-span-2 text-body" style={{ color: "var(--fail)" }}>
           {actionErr}

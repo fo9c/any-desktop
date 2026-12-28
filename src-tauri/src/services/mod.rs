@@ -38,5 +38,8 @@ pub mod matte;
 pub mod matte_core;
 #[cfg(target_os = "macos")]
 pub mod matte_mac;
+pub mod vidtrim;
+#[cfg(target_os = "macos")]
+pub mod vidtrim_mac;
 #[cfg(target_os = "macos")]
 pub mod tray_panel;

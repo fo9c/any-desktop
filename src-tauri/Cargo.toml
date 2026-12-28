@@ -1,6 +1,6 @@
 [package]
 name = "gongjutai"
-version = "0.40.3"
+version = "0.41.0"
 description = "Any"
 edition = "2021"
 
@@ -49,7 +49,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFDictionary", "CFNumber", "CFURL", "CFArray", "CFData"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGBitmapContext", "CGColorSpace", "CGContext"] }
-objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVAsset", "AVAssetImageGenerator", "AVAssetTrack", "AVMediaFormat", "AVComposition", "AVCompositionTrack", "AVAssetExportSession", "block2", "objc2-core-media", "objc2-core-graphics"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVAsset", "AVAssetImageGenerator", "AVAssetTrack", "AVMediaFormat", "AVComposition", "AVCompositionTrack", "AVAssetExportSession", "block2", "objc2-core-foundation", "objc2-core-media", "objc2-core-graphics"] }
 block2 = "0.6"
 objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime", "CMTimeRange"] }
 objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument"] }

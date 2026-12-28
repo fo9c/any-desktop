@@ -73,7 +73,7 @@ const ALIASES: Record<string, string> = {
   subscriptions: "续费 会员 订阅 subscription dingyue dy",
   ledger: "账户 邮箱 手机号 密码 account zhanghao zh",
   collector: "下载 x twitter 推特 b站 bilibili 抖音 youtube 视频 图片 caijigongju cj cjgj",
-  image: "图片 抠图 去背景 透明 gif 识字 识别 文字 ocr 截图 提取 格式 压缩 转换 尺寸 heic webp png jpg exif tupiangongju tupian tp tpgj koutu kt shizi wzsb zhuanhuan",
+  image: "媒体 图片 视频 剪辑 裁剪 截取 片段 抠图 去背景 透明 gif 识字 识别 文字 ocr 截图 提取 格式 压缩 转换 尺寸 heic webp png jpg exif meiti shipin jianji video clip trim tupiangongju tupian tp tpgj koutu kt shizi wzsb zhuanhuan",
   fx: "汇率 货币 美元 外币 换算 exchange huilvjisuan huilv hl hljs",
   lan: "设备互联 连接 配对 ip 发现 局域网 重连 hulian shebei lianjie peidui",
   "lan-transfer": "数据传输 互传 传文件 传图 截图 剪贴板 localsend airdrop chuanshu huchuan",
