@@ -305,16 +305,43 @@ fn parse_post(id: &str, d: &Value) -> Result<Post, String> {
 }
 
 
-// 仅在嵌入接口拒绝请求时向 FxTwitter 提交公开帖子 ID。
-async fn fallback(id: &str) -> Result<Post, String> {
-    let response = client().get(format!("https://api.fxtwitter.com/i/status/{id}"))
-        .send().await.map_err(net_err)?;
+// 备用线路 1：向 FxTwitter 提交公开帖子 ID。
+async fn fallback_fx(id: &str) -> Result<Post, String> {
+    let response = client()
+        .get(format!("https://api.fxtwitter.com/i/status/{id}"))
+        .send()
+        .await
+        .map_err(net_err)?;
     if !response.status().is_success() {
         return Err(format!("HTTP {}", response.status().as_u16()));
     }
     let body: Value = serde_json::from_str(&response.text().await.map_err(net_err)?)
         .map_err(|_| "返回数据无效".to_string())?;
     parse_fx(id, &body["tweet"])
+}
+
+// 备用线路 2：向 VxTwitter 提交公开帖子 ID（当官方嵌入接口与 FxTwitter 同时失效时兜底）。
+async fn fallback_vx(id: &str) -> Result<Post, String> {
+    let response = client()
+        .get(format!("https://api.vxtwitter.com/i/status/{id}"))
+        .send()
+        .await
+        .map_err(net_err)?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status().as_u16()));
+    }
+    let body: Value = serde_json::from_str(&response.text().await.map_err(net_err)?)
+        .map_err(|_| "返回数据无效".to_string())?;
+    parse_vx(id, &body)
+}
+
+async fn fallback(id: &str) -> Result<Post, String> {
+    match fallback_fx(id).await {
+        Ok(post) => Ok(post),
+        Err(fx_err) => fallback_vx(id)
+            .await
+            .map_err(|vx_err| format!("FxTwitter({fx_err}) / VxTwitter({vx_err})")),
+    }
 }
 
 fn parse_fx(id: &str, t: &Value) -> Result<Post, String> {
@@ -357,24 +384,99 @@ fn parse_fx(id: &str, t: &Value) -> Result<Post, String> {
     Ok(p)
 }
 
+fn parse_vx(id: &str, t: &Value) -> Result<Post, String> {
+    use serde_json::json;
+    if t["tweetID"].as_str() != Some(id) {
+        return Err("没有取得对应的公开帖子".into());
+    }
+    let media = |post: &Value| {
+        post["media_extended"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| {
+                let raw_kind = m["type"].as_str()?;
+                let kind = match raw_kind {
+                    "image" | "photo" => "photo",
+                    "gif" | "animated_gif" => "animated_gif",
+                    "video" => "video",
+                    _ => return None,
+                };
+                let image = if kind == "photo" { &m["url"] } else { &m["thumbnail_url"] };
+                let base = image.as_str()?.split('?').next()?;
+                if !base.starts_with("https://pbs.twimg.com/") || !matches!(ext_of(base).as_str(), "jpg" | "jpeg" | "png" | "webp") {
+                    return None;
+                }
+                let mut variants = Vec::new();
+                if kind != "photo" {
+                    if let Some(url) = m["url"].as_str().filter(|u| u.starts_with("https://video.twimg.com/")) {
+                        variants.push(json!({"content_type": "video/mp4", "url": url}));
+                    }
+                }
+                Some(json!({
+                    "type": kind,
+                    "media_url_https": base,
+                    "ext_alt_text": m["altText"],
+                    "original_info": {
+                        "width": m["size"]["width"],
+                        "height": m["size"]["height"]
+                    },
+                    "video_info": {
+                        "variants": variants,
+                        "duration_millis": m["duration_millis"]
+                    }
+                }))
+            })
+            .collect::<Vec<_>>()
+    };
+    let avatar = t["user_profile_image_url"]
+        .as_str()
+        .filter(|u| u.starts_with("https://pbs.twimg.com/"));
+    let mut p = parse_post(
+        id,
+        &json!({
+            "__typename": "Tweet",
+            "mediaDetails": media(t),
+            "quoted_tweet": { "mediaDetails": media(&t["qrt"]) },
+            "user": {
+                "name": t["user_name"],
+                "screen_name": t["user_screen_name"],
+                "profile_image_url_https": avatar,
+                "verified": false
+            },
+            "created_at": t["date"],
+            "favorite_count": t["likes"],
+            "conversation_count": t["replies"],
+            "in_reply_to_screen_name": t["replyingTo"]
+        }),
+    )?;
+    p.text = t["text"].as_str().unwrap_or_default().to_owned();
+    Ok(p)
+}
+
 async fn fetch_post(link: &str) -> Result<Post, String> {
     let id = parse_id(link).ok_or("没有识别出帖子链接，请粘贴 x.com 或 twitter.com 的帖子地址")?;
     let url = format!("https://cdn.syndication.twimg.com/tweet-result?id={id}&token={}&lang=zh-cn", token(&id));
     let resp = client().get(&url).send().await.map_err(net_err)?;
     let status = resp.status();
-    if status.as_u16() == 403 {
-        return fallback(&id).await.map_err(|e| format!("X 接口返回 HTTP 403，FxTwitter 备用解析失败：{e}"));
+    if status.as_u16() == 403 || status.as_u16() == 429 || status.is_server_error() {
+        return fallback(&id)
+            .await
+            .map_err(|e| format!("X 接口返回 HTTP {}，备用线路解析失败：{e}", status.as_u16()));
     }
     if status.as_u16() == 404 {
-        return Err("没有找到这条帖子，可能已被删除".into());
+        return fallback(&id).await.map_err(|_| "没有找到这条帖子，可能已被删除".to_string());
     }
     if !status.is_success() {
         return Err(format!("X 接口返回 HTTP {}", status.as_u16()));
     }
     let text = resp.text().await.map_err(net_err)?;
     let d: Value = serde_json::from_str(&text).map_err(|_| "X 接口返回的不是有效数据".to_string())?;
-    if d.as_object().map(|o| o.is_empty()).unwrap_or(true) {
-        return Err("这条帖子不公开或已删除，目前只支持公开帖子".into());
+    if d.as_object().map(|o| o.is_empty()).unwrap_or(true) || d["__typename"].as_str() == Some("TweetTombstone") {
+        if let Ok(post) = fallback(&id).await {
+            return Ok(post);
+        }
+        return Err("这条帖子不公开（私密账号、敏感内容或已删除），目前只支持公开帖子".into());
     }
     parse_post(&id, &d)
 }
@@ -886,6 +988,36 @@ mod tests {
         assert_eq!(forget_row(&c, MODULE_ID, "p3").unwrap(), 1);
         let left = prune_rows(&c).unwrap();
         assert!(left.len() == 9 && !left.contains(&"p3".to_string()));
+    }
+
+    #[test]
+    fn parse_vx_photo() {
+        let raw = serde_json::json!({
+            "tweetID": "2137526067254681911",
+            "user_name": "gaku @🐺",
+            "user_screen_name": "gaku69229487",
+            "user_profile_image_url": "https://pbs.twimg.com/profile_images/1721603476692807680/Lj0jJ94k_normal.jpg",
+            "text": "🩸▽▽\n#鳴潮 #WutheringWaves #アンナ",
+            "date": "Mon Dec 28 12:28:22 +0000 2026",
+            "likes": 1516,
+            "replies": 2,
+            "replyingTo": null,
+            "media_extended": [{
+                "altText": null,
+                "size": { "height": 3515, "width": 2332 },
+                "thumbnail_url": "https://pbs.twimg.com/media/HaoETQ2bsAAxS1a.jpg",
+                "type": "image",
+                "url": "https://pbs.twimg.com/media/HaoETQ2bsAAxS1a.jpg"
+            }],
+            "qrt": null
+        });
+        let post = parse_vx("2137526067254681911", &raw).unwrap();
+        assert_eq!(post.author, "gaku69229487");
+        assert_eq!(post.media.len(), 1);
+        assert_eq!(post.media[0].kind, "photo");
+        assert_eq!(post.media[0].width, 2332);
+        assert_eq!(post.media[0].height, 3515);
+        assert!(post.media[0].url.contains("name=orig"));
     }
 
     /// 联网测试：cargo test --lib collector::tests::live -- --ignored --nocapture
