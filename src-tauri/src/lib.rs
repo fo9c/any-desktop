@@ -270,11 +270,11 @@ pub fn run() {
             netwatch::start(app.handle());
             lan::start(app.handle());
 
-            // 主窗口毛玻璃（macOS Sidebar / Windows 11 Mica）
+            // 主窗口底层材质：改用干净的 UnderWindowBackground（避免旧 Sidebar 材质把左侧露出的留白染成生硬灰色块）
             #[cfg(target_os = "macos")]
             if let Some(main) = app.get_webview_window("main") {
                 use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
-                apply_vibrancy(&main, NSVisualEffectMaterial::Sidebar, None, None)
+                apply_vibrancy(&main, NSVisualEffectMaterial::UnderWindowBackground, None, None)
                     .expect("apply_vibrancy 仅支持 macOS");
             }
             #[cfg(target_os = "windows")]

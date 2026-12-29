@@ -129,11 +129,12 @@ function AppInner() {
 
   return (
     <HeaderCollapseProvider pageId={effective}>
+      {/* 全窗统一无缝底板：彻底消除左侧灰底与右侧白底之间的生硬割裂，让液体玻璃侧栏真正悬浮在同一片干净画布上 */}
+      <div className="pointer-events-none fixed inset-0 bg-bg" />
       {/* 窗口最上面 52px 的整条拖动区 */}
       <div data-tauri-drag-region className="fixed inset-x-0 top-0 h-[52px]" />
-      <Sidebar current={effective} onSelect={setPage} />
-      {/* 内容区：固定区域（侧边栏右侧），每个常驻页面各有滚动容器，原生滚动并回弹 */}
-      <main className="fixed bottom-0 left-[236px] right-0 top-0 bg-bg">
+      {/* 内容区：坐落于统一无缝画布之上，不创建多余层叠上下文 */}
+      <main className="fixed bottom-0 left-[236px] right-0 top-0">
         {ids.map((id) => (
           <PageSlot key={id} pageId={id} active={id === effective}>
             {renderPage(id)}
@@ -141,6 +142,7 @@ function AppInner() {
         ))}
         <CollapsingHeader />
       </main>
+      <Sidebar current={effective} onSelect={setPage} />
       <OverlayScrollbar top={SCROLLBAR_TOP} bottom={SCROLLBAR_BOTTOM} />
       <WindowControls />
     </HeaderCollapseProvider>

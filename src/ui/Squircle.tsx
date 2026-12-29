@@ -55,9 +55,9 @@ export default function Squircle({ radius, className = "", children, border = fa
           style={{ pointerEvents: "none" }}
         >
           <defs>
-            <linearGradient id="squircle-rim" gradientUnits="objectBoundingBox" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="squircle-rim" gradientUnits="objectBoundingBox" x1="0" y1="0" x2="0.85" y2="1">
               <stop offset="0%" style={{ stopColor: "var(--glass-rim-top)" }} />
-              <stop offset="40%" style={{ stopColor: "var(--glass-rim-mid)" }} />
+              <stop offset="38%" style={{ stopColor: "var(--glass-rim-mid)" }} />
               <stop offset="100%" style={{ stopColor: "var(--glass-rim-bottom)" }} />
             </linearGradient>
           </defs>
