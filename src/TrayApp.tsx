@@ -276,6 +276,7 @@ export default function TrayApp() {
     invoke<SubsSnapshot>("subs_list")
       .then((snap) => {
         const upcoming = (snap?.subs ?? [])
+          .filter((sub) => !sub.voided)
           .map((sub) => ({ sub, days: daysUntilDue(sub.due_date) }))
           .filter((x) => x.days <= 7)
           .sort((a, b) => a.days - b.days);

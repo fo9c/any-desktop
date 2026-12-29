@@ -116,6 +116,10 @@ struct SyncSub {
     start_date: String,
     due_date: String,
     created_ts: i64,
+    #[serde(default)]
+    voided: bool,
+    #[serde(default)]
+    voided_ts: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -404,7 +408,7 @@ pub fn export_bundle(conn: &Connection, paths: &Paths, scopes: &SyncScopes) -> R
         let mut sub_to_sid: HashMap<i64, String> = HashMap::new();
         {
             let mut st = conn
-                .prepare("SELECT id, sync_id, updated_ts, group_id, name, domain, logo, amount, currency, cycle, start_date, due_date, created_ts FROM subs ORDER BY id")
+                .prepare("SELECT id, sync_id, updated_ts, group_id, name, domain, logo, amount, currency, cycle, start_date, due_date, created_ts, voided, voided_ts FROM subs ORDER BY id")
                 .map_err(|e| e.to_string())?;
             bundle.subs = st
                 .query_map([], |r| {
@@ -425,6 +429,8 @@ pub fn export_bundle(conn: &Connection, paths: &Paths, scopes: &SyncScopes) -> R
                         start_date: r.get(10)?,
                         due_date: r.get(11)?,
                         created_ts: r.get(12)?,
+                        voided: r.get::<_, i64>(13).unwrap_or(0) != 0,
+                        voided_ts: r.get(14)?,
                     })
                 })
                 .map_err(|e| e.to_string())?
@@ -710,8 +716,8 @@ pub fn merge_bundle(
                 Some((local_id, local_ts)) => {
                     if rs.updated_ts > local_ts {
                         tx.execute(
-                            "UPDATE subs SET sync_id=?1, updated_ts=?2, group_id=?3, name=?4, domain=?5, logo=?6, amount=?7, currency=?8, cycle=?9, start_date=?10, due_date=?11 WHERE id=?12",
-                            params![rs.sync_id, rs.updated_ts, gid, rs.name, rs.domain, rs.logo, rs.amount, rs.currency, rs.cycle, rs.start_date, rs.due_date, local_id],
+                            "UPDATE subs SET sync_id=?1, updated_ts=?2, group_id=?3, name=?4, domain=?5, logo=?6, amount=?7, currency=?8, cycle=?9, start_date=?10, due_date=?11, voided=?12, voided_ts=?13 WHERE id=?14",
+                            params![rs.sync_id, rs.updated_ts, gid, rs.name, rs.domain, rs.logo, rs.amount, rs.currency, rs.cycle, rs.start_date, rs.due_date, if rs.voided { 1i64 } else { 0i64 }, rs.voided_ts, local_id],
                         )
                         .map_err(|e| e.to_string())?;
                         sum.subs_merged += 1;
@@ -720,8 +726,8 @@ pub fn merge_bundle(
                 }
                 None => {
                     tx.execute(
-                        "INSERT INTO subs(sync_id, updated_ts, group_id, name, domain, logo, amount, currency, cycle, start_date, due_date, created_ts) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-                        params![rs.sync_id, rs.updated_ts, gid, rs.name, rs.domain, rs.logo, rs.amount, rs.currency, rs.cycle, rs.start_date, rs.due_date, rs.created_ts],
+                        "INSERT INTO subs(sync_id, updated_ts, group_id, name, domain, logo, amount, currency, cycle, start_date, due_date, created_ts, voided, voided_ts) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                        params![rs.sync_id, rs.updated_ts, gid, rs.name, rs.domain, rs.logo, rs.amount, rs.currency, rs.cycle, rs.start_date, rs.due_date, rs.created_ts, if rs.voided { 1i64 } else { 0i64 }, rs.voided_ts],
                     )
                     .map_err(|e| e.to_string())?;
                     sub_sid_to_id.insert(rs.sync_id.clone(), tx.last_insert_rowid());

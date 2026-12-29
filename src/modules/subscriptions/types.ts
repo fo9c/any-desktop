@@ -20,6 +20,9 @@ export interface Sub {
   /** 当前这一期的到期日；勾选「已续费」后才往后推 */
   due_date: string;
   created_ts: number;
+  /** 是否已作废（封号/不再续约）：不计费、不提醒，保留历史记录 */
+  voided?: boolean;
+  voided_ts?: number | null;
 }
 
 export interface Payment {

@@ -2,7 +2,7 @@
 
 .mh-stage {
   position: relative;
-  height: clamp(380px, 62vh, 620px);
+  height: clamp(420px, calc(100vh - 164px), 780px);
   border-radius: 14px;
   padding: 28px 24px;
   overflow: hidden;

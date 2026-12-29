@@ -14,6 +14,7 @@ import { usePageActive } from "../../lib/pageActive";
 import Segmented from "../license/Segmented";
 import { RailButton, useNarrow } from "../x-collector/View";
 import { source, useSharedSource } from "../imgtool/shared";
+import { ImagePreviewModal, PreviewTriggerButton, useSpacePreview } from "../imgtool/ImagePreviewModal";
 
 interface MatteOut {
   name: string;
@@ -72,6 +73,7 @@ export default function MatteView({
   const rootRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(rootRef);
   const seq = useRef(0);
+  const { open: previewOpen, setOpen: setPreviewOpen } = useSpacePreview(!!res);
 
   const active = usePageActive();
   const activeRef = useRef(active);
@@ -286,21 +288,39 @@ export default function MatteView({
 
   return (
     <PageLayout title={module.title} actions={headerAction}>
-      <div ref={rootRef} className="flex items-start gap-[40px]">
+      <div ref={rootRef} className="flex items-start gap-[28px]">
         <div className="min-w-0 flex-1">
           {narrow && bar && <div className="mb-[12px]">{bar}</div>}
           {narrow && <div className="mb-[16px]">{actions}</div>}
-          <Canvas res={res} busy={busy} drag={drag} onPick={pick} onPaste={paste} />
+          <Canvas res={res} busy={busy} drag={drag} onPick={pick} onPaste={paste} onPreview={() => setPreviewOpen(true)} />
           {narrow && details && <div className="mt-[32px]">{details}</div>}
         </div>
         {!narrow && (
-          <aside className="sticky top-[96px] flex w-[clamp(260px,26%,320px)] shrink-0 flex-col gap-[24px]">
+          <aside className="sticky top-[96px] flex w-[clamp(264px,23%,296px)] shrink-0 flex-col gap-[24px]">
             {bar}
             {actions}
             {details}
           </aside>
         )}
       </div>
+      <ImagePreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        source={
+          res && file
+            ? {
+                src: file,
+                compareSrc: res.src,
+                label: "抠图结果",
+                compareLabel: "原图",
+                meta: `${res.width}×${res.height} · ${formatBytes(fileBytes)}`,
+                checker: true,
+                width: res.width,
+                height: res.height,
+              }
+            : null
+        }
+      />
     </PageLayout>
   );
 }
@@ -312,16 +332,18 @@ function Canvas({
   drag,
   onPick,
   onPaste,
+  onPreview,
 }: {
   res: MatteOut | null;
   busy: boolean;
   drag: boolean;
   onPick: () => void;
   onPaste: () => void;
+  onPreview: () => void;
 }) {
   const state = res ? "result" : busy ? "busy" : "empty";
   return (
-    <div className="relative h-[clamp(380px,62vh,640px)] overflow-hidden rounded-[14px] bg-fill-search">
+    <div className="relative h-[clamp(420px,calc(100vh-164px),840px)] overflow-hidden rounded-[14px] bg-fill-search">
       <AnimatePresence initial={false}>
         <motion.div
           key={state === "result" ? `r:${res!.out}` : state}
@@ -333,7 +355,7 @@ function Canvas({
         >
           {state === "empty" && <Empty onPick={onPick} onPaste={onPaste} />}
           {state === "busy" && <Working />}
-          {state === "result" && <Compare res={res!} />}
+          {state === "result" && <Compare res={res!} onPreview={onPreview} />}
         </motion.div>
       </AnimatePresence>
       {/* 换方法重跑：结果上盖一层扫光 */}
@@ -421,7 +443,7 @@ function Working() {
  * 鼠标移出画布，分界线顺滑地回到中间。
  * 动图两边用同一个拼好的预览文件（上半原图、下半抠图）各显示一半：同一张动图只有一个播放时钟，两边永远同一帧。
  */
-function Compare({ res }: { res: MatteOut }) {
+function Compare({ res, onPreview }: { res: MatteOut; onPreview: () => void }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const split = useMotionValue(reduced() ? 0.5 : 1);
   const clip = useTransform(split, (v) => `inset(0 ${(1 - v) * 100}% 0 0)`);
@@ -438,13 +460,13 @@ function Compare({ res }: { res: MatteOut }) {
     return () => intro.current?.stop();
   }, [res.out, split]);
 
-  // 图在画布里按比例放到最大（四周留 24），算出实际矩形，两层共用
+  // 图在画布里按比例放到最大（四周留 16），算出实际矩形，两层共用
   useLayoutEffect(() => {
     const el = boxRef.current;
     if (!el) return;
     const measure = () => {
-      const W = el.clientWidth - 48;
-      const H = el.clientHeight - 48;
+      const W = el.clientWidth - 32;
+      const H = el.clientHeight - 32;
       const k = Math.min(W / res.width, H / res.height);
       const w = Math.round(res.width * k);
       const h = Math.round(res.height * k);
@@ -520,6 +542,7 @@ function Compare({ res }: { res: MatteOut }) {
       <motion.span className={`${tag} right-[12px]`} style={{ opacity: outTag }}>
         抠图
       </motion.span>
+      <PreviewTriggerButton onClick={onPreview} />
     </div>
   );
 }

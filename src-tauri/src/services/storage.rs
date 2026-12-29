@@ -189,6 +189,7 @@ CREATE TABLE IF NOT EXISTS meta (
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(super::subs::SCHEMA)?;
+    super::subs::migrate(conn)?;
     conn.execute_batch(super::ledger::SCHEMA)?;
     super::ledger::migrate(conn)?;
     super::lan_sync::ensure_sync_schema(conn)

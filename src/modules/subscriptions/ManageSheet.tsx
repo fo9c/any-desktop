@@ -1,11 +1,12 @@
-// 管理：左栏分组（拖动排序；点铅笔展开改名称、颜色、删除；新建），右栏条目（搜索、编辑、删除、添加）。
+// 管理：左栏分组（拖动排序；点铅笔展开改名称、颜色、删除；新建；底部独立「已作废」归档），右栏条目（单击名称或头像即编辑、一键作废/恢复、删除、添加）。
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { Ban, RotateCcw } from "lucide-react";
 import Sheet from "./Sheet";
 import Logo from "./Logo";
 import { api, reload, setGroupsLocal } from "./api";
 import { Disclosure } from "../../core/AccountsSection";
 import Morph from "./Morph";
-import { cycleWord, diffDays, inkOf, level, md, parse, price, toCny, yuan } from "./logic";
+import { cycleWord, diffDays, inkOf, level, md, monthlyCny, parse, price, toCny, yuan } from "./logic";
 import type { Group, Sub } from "./types";
 
 const I = {
@@ -36,8 +37,10 @@ interface Props {
   onEdit: (s: Sub | null, groupId: number | null) => void;
 }
 
+type Sel = number | "all" | "voided";
+
 export default function ManageSheet({ open, groups, subs, rates, today, onClose, onEdit }: Props) {
-  const [sel, setSel] = useState<number | "all">("all");
+  const [sel, setSel] = useState<Sel>("all");
   const [q, setQ] = useState("");
   const [editingGroup, setEditingGroup] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -56,20 +59,27 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
     }
   }, [open]);
   useEffect(() => {
-    if (sel !== "all" && !groups.some((g) => g.id === sel)) setSel("all");
+    if (typeof sel === "number" && !groups.some((g) => g.id === sel)) setSel("all");
   }, [groups, sel]);
+
+  const activeSubs = subs.filter((s) => !s.voided);
+  const voidedSubs = subs.filter((s) => !!s.voided);
 
   const query = q.trim().toLowerCase();
   const list = (query
     ? subs.filter((s) => `${s.name} ${s.domain}`.toLowerCase().includes(query))
     : sel === "all"
-      ? subs
-      : subs.filter((s) => s.group_id === sel)
+      ? activeSubs
+      : sel === "voided"
+        ? voidedSubs
+        : activeSubs.filter((s) => s.group_id === sel)
   )
     .slice()
-    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
-  const selGroup = sel === "all" ? null : groups.find((g) => g.id === sel);
-  const showGroupName = !!query || sel === "all";
+    .sort((a, b) => Number(!!a.voided) - Number(!!b.voided) || a.due_date.localeCompare(b.due_date) || a.id - b.id);
+
+  const selGroup = typeof sel === "number" ? groups.find((g) => g.id === sel) : null;
+  const showGroupName = !!query || sel === "all" || sel === "voided";
+  const activeSum = list.filter((s) => !s.voided).reduce((a, s) => a + monthlyCny(s, rates), 0);
 
   const hl = (t: string): ReactNode => {
     if (!query) return t;
@@ -101,6 +111,11 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
     await reload();
     setLeaving({});
   }
+  async function toggleVoidSub(s: Sub) {
+    setConfirmItem(null);
+    await api.setVoided(s.id, !s.voided).catch(() => {});
+    await reload();
+  }
 
   return (
     <Sheet open={open} onClose={onClose} className="sb-manage" layer={60}>
@@ -121,15 +136,15 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
       <div className="sb-m-body" onClick={() => confirmItem !== null && setConfirmItem(null)}>
         <div className="sb-m-groups">
           <div className={`sb-g-row ${sel === "all" && !query ? "on" : ""}`} onClick={() => (setSel("all"), setQ(""))}>
-            <span className="dot" style={{ background: "var(--text-3)" }} />
-            <span className="nm">全部</span>
-            <span className="ct tabular-nums">{subs.length}</span>
+            <span className="dot" style={{ background: "var(--accent)" }} />
+            <span className="nm">生效中</span>
+            <span className="ct tabular-nums">{activeSubs.length}</span>
           </div>
           <div className="sb-g-sep" />
           <GroupList
             groups={groups}
-            subs={subs}
-            sel={query ? null : sel}
+            subs={activeSubs}
+            sel={query ? null : typeof sel === "number" ? sel : null}
             editing={editingGroup}
             confirm={confirmGroup}
             leaving={leaving.group ?? null}
@@ -159,20 +174,37 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
               {I.plus}新建分组
             </button>
           )}
+          <div className="sb-g-sep" />
+          <div className={`sb-g-row voided-nav ${sel === "voided" && !query ? "on" : ""}`} onClick={() => (setSel("voided"), setQ(""))}>
+            <Ban size={12} className="shrink-0 text-text-3" />
+            <span className="nm">已作废</span>
+            <span className="ct tabular-nums">{voidedSubs.length}</span>
+          </div>
         </div>
 
         <div className="sb-m-items">
           <div className="sb-m-title">
-            <b>{query ? `搜索「${q.trim()}」` : (selGroup?.name ?? "全部订阅")}</b>
-            <span className="tabular-nums">{list.length} 项</span>
+            <b>{query ? `搜索「${q.trim()}」` : sel === "voided" ? "已作废订阅" : (selGroup?.name ?? "生效中的订阅")}</b>
+            <span className="tabular-nums">
+              {sel === "voided"
+                ? `${list.length} 项 · 不计费`
+                : `${list.length} 项${activeSum > 0 ? ` · 每月约 ${yuan(activeSum)}` : ""}`}
+            </span>
           </div>
           {list.map((s) => {
+            const isVoided = !!s.voided;
             const d = diffDays(s.due_date, today);
             const g = groups.find((x) => x.id === s.group_id);
             const confirming = confirmItem === s.id;
             return (
-              <div key={s.id} className={`sb-i-row ${confirming ? "confirm" : ""} ${leaving.sub === s.id ? "leaving" : ""}`} onDoubleClick={() => onEdit(s, null)}>
-                <Logo src={s.logo} name={s.name} size={28} radius={7} pad={4} />
+              <div
+                key={s.id}
+                className={`sb-i-row ${isVoided ? "voided" : ""} ${confirming ? "confirm" : ""} ${leaving.sub === s.id ? "leaving" : ""}`}
+                onClick={() => !confirming && onEdit(s, null)}
+              >
+                <div className="sb-i-logo">
+                  <Logo src={s.logo} name={s.name} size={28} radius={7} pad={4} />
+                </div>
                 <div className="nm">
                   <b>{hl(s.name)}</b>
                   <span>
@@ -184,10 +216,18 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
                   {cycleWord(s.cycle)} {price(s.amount, s.currency)}
                   {s.currency !== "CNY" && <small>约 {yuan(toCny(s.amount, s.currency, rates))}</small>}
                 </div>
-                <div className="dt tabular-nums" style={{ color: inkOf(level(d)) }}>
-                  {md(parse(s.due_date))}
+                <div className="dt tabular-nums" style={{ color: isVoided ? undefined : inkOf(level(d)) }}>
+                  {isVoided ? <span className="sb-void-pill">已作废</span> : md(parse(s.due_date))}
                 </div>
-                <div className="tools">
+                <div className="tools" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="sb-icon-btn edit"
+                    title={isVoided ? "恢复启用" : "作废（不计费）"}
+                    onClick={() => void toggleVoidSub(s)}
+                  >
+                    {isVoided ? <RotateCcw size={13} /> : <Ban size={13} />}
+                  </button>
                   <button type="button" className="sb-icon-btn edit" title="编辑" onClick={() => onEdit(s, null)}>
                     {I.edit}
                   </button>
@@ -201,7 +241,7 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
                     confirm="删除"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (confirming) deleteSub(s);
+                      if (confirming) void deleteSub(s);
                       else setConfirmItem(s.id);
                     }}
                   />
@@ -209,8 +249,12 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
               </div>
             );
           })}
-          {!list.length && <div className="sb-m-empty">{query ? "没有找到匹配的订阅" : "这个分组还没有订阅"}</div>}
-          {!query && (
+          {!list.length && (
+            <div className="sb-m-empty">
+              {query ? "没有找到匹配的订阅" : sel === "voided" ? "还没有作废的订阅" : "这个分组还没有生效中的订阅"}
+            </div>
+          )}
+          {!query && sel !== "voided" && (
             <button type="button" className="sb-i-add" onClick={() => onEdit(null, selGroup?.id ?? null)}>
               <i>
                 <svg viewBox="0 0 12 12" width="12" height="12">
@@ -262,7 +306,7 @@ interface GLProps {
   leaving: number | null;
   groups: Group[];
   subs: Sub[];
-  sel: number | "all" | null;
+  sel: number | null;
   editing: number | null;
   confirm: number | null;
   onSelect: (id: number) => void;

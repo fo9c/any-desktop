@@ -65,7 +65,7 @@ export function useImageInput(tool: "ocr" | "imgconv", onFile: (path: string, na
 }
 
 /** 图在盒子里按比例放到最大（四周留 pad），返回实际矩形 */
-export function useFit(ref: React.RefObject<HTMLElement | null>, w: number, h: number, pad = 24) {
+export function useFit(ref: React.RefObject<HTMLElement | null>, w: number, h: number, pad = 16) {
   const [fit, setFit] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -95,7 +95,7 @@ export function ToolCanvas({
   empty,
   working,
   children,
-  className = "h-[clamp(380px,62vh,640px)]",
+  className = "h-[clamp(420px,calc(100vh-164px),840px)]",
 }: {
   resultKey: string | null;
   busy: boolean;

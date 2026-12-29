@@ -12,6 +12,7 @@ import Segmented from "../license/Segmented";
 import { CHECKER } from "../matte/View";
 import { RailButton, useNarrow } from "../x-collector/View";
 import { EmptyState, ToolCanvas, fileSrc, source, useFit, useFlash, useImageInput, useSharedSource } from "../imgtool/shared";
+import { ImagePreviewModal, PreviewTriggerButton, useSpacePreview } from "../imgtool/ImagePreviewModal";
 
 type Fmt = "jpg" | "png" | "webp" | "heic" | "avif";
 type Quality = "90" | "75" | "55";
@@ -71,6 +72,7 @@ export default function ImgconvView({
   const seq = useRef(0);
   const optsRef = useRef(opts);
   optsRef.current = opts;
+  const { open: previewOpen, setOpen: setPreviewOpen } = useSpacePreview(!!res);
 
   const run = useCallback(async (path: string, name: string, o: Opts = optsRef.current) => {
     const my = ++seq.current;
@@ -272,9 +274,12 @@ export default function ImgconvView({
     </FileSection>
   );
 
+  const pct = res && res.src_bytes > 0 ? Math.round((res.bytes / res.src_bytes - 1) * 100) : 0;
+  const pctStr = pct === 0 ? "" : pct > 0 ? ` (+${pct}%)` : ` (${pct}%)`;
+
   return (
     <PageLayout title={module.title} actions={headerAction}>
-      <div ref={rootRef} className="flex items-start gap-[40px]">
+      <div ref={rootRef} className="flex items-start gap-[28px]">
         <div className="min-w-0 flex-1">
           {narrow && bar && <div className="mb-[12px]">{bar}</div>}
           {narrow && <div className="mb-[16px]">{actions}</div>}
@@ -298,7 +303,7 @@ export default function ImgconvView({
               />
             }
           >
-            {res && <Result res={res} />}
+            {res && <Result res={res} onPreview={() => setPreviewOpen(true)} />}
           </ToolCanvas>
           {narrow && (
             <div className="mt-[32px] flex flex-col gap-[8px]">
@@ -308,7 +313,7 @@ export default function ImgconvView({
           )}
         </div>
         {!narrow && (
-          <aside className="sticky top-[96px] flex w-[clamp(260px,26%,320px)] shrink-0 flex-col gap-[24px]">
+          <aside className="sticky top-[96px] flex w-[clamp(264px,23%,296px)] shrink-0 flex-col gap-[24px]">
             {bar}
             {actions}
             <div>
@@ -318,12 +323,30 @@ export default function ImgconvView({
           </aside>
         )}
       </div>
+      <ImagePreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        source={
+          res
+            ? {
+                src: res.out,
+                compareSrc: res.src,
+                label: `${FMT_LABEL[res.format]} 结果`,
+                compareLabel: `原图 (${res.src_format})`,
+                meta: `${res.width}×${res.height} · ${formatBytes(res.bytes)}${pctStr}`,
+                checker: true,
+                width: res.width,
+                height: res.height,
+              }
+            : null
+        }
+      />
     </PageLayout>
   );
 }
 
 /** 转好的图放在棋盘格上；左下角是体积变化（结果就是画面主体，数字只做角标） */
-function Result({ res }: { res: ConvOut }) {
+function Result({ res, onPreview }: { res: ConvOut; onPreview: () => void }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const fit = useFit(boxRef, res.width, res.height);
   const change = res.src_bytes > 0 ? Math.round((res.bytes / res.src_bytes - 1) * 100) : 0;
@@ -334,7 +357,8 @@ function Result({ res }: { res: ConvOut }) {
           src={fileSrc(res.out)}
           alt=""
           draggable={false}
-          className="absolute select-none"
+          onDoubleClick={onPreview}
+          className="absolute cursor-zoom-in select-none"
           style={{ left: fit.x, top: fit.y, width: fit.w, height: fit.h }}
         />
       )}
@@ -344,6 +368,7 @@ function Result({ res }: { res: ConvOut }) {
         <span className="font-semibold">{formatBytes(res.bytes)}</span>
         {change !== 0 && <span style={{ color: change < 0 ? "#30d158" : "#ffb340" }}>{change > 0 ? `+${change}%` : `${change}%`}</span>}
       </span>
+      <PreviewTriggerButton onClick={onPreview} />
     </div>
   );
 }

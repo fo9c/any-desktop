@@ -1,5 +1,7 @@
-// 订阅提醒：顶部「续费地平线」+ 按分组的卡片。特殊摆放页面（用户 2026-11-21 指定），只守外框（DESIGN.md §7）。
+// 订阅提醒：顶部「续费地平线」+ 按分组的卡片 + 底部可折叠「已作废」归档区。
+// 已作废的订阅自动脱离计费（月/年费用、分组占比、续费地平线与菜单栏提醒全部剔除），并默认收起隐藏，随时可展开查看或恢复。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Ban, ChevronRight } from "lucide-react";
 import { PageTitle, Squircle, SyncBadge } from "../../ui";
 import type { ModuleDef } from "../../core/types";
 import { useOnPageActivate, usePageActive } from "../../lib/pageActive";
@@ -32,6 +34,7 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
   const { groups, subs, rates, lastPaid, loaded } = useSubs();
   const today = useToday();
   const [manageOpen, setManageOpen] = useState(false);
+  const [showVoided, setShowVoided] = useState(false);
   const [edit, setEdit] = useState<{ open: boolean; sub: Sub | null; group: number | null }>({ open: false, sub: null, group: null });
   const cardRefs = useRef(new Map<number, HTMLDivElement>());
   useOnPageActivate(() => {
@@ -39,17 +42,25 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
     orderRef.current = new Map();
   });
 
+  const activeSubs = subs.filter((s) => !s.voided);
+  const voidedSubs = subs.filter((s) => !!s.voided).sort((a, b) => (b.voided_ts ?? 0) - (a.voided_ts ?? 0) || b.id - a.id);
+
   // 卡片顺序：按到期日排，但勾选续费后不立刻换位（避免卡片跳走），成员变化或回到页面时才重排
   const orderRef = useRef(new Map<number, number>());
   const known = orderRef.current;
-  if (subs.some((s) => !known.has(s.id)) || known.size !== subs.length) {
-    const sorted = subs.slice().sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
+  if (activeSubs.some((s) => !known.has(s.id)) || known.size !== activeSubs.length) {
+    const sorted = activeSubs.slice().sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
     orderRef.current = new Map(sorted.map((s, i) => [s.id, i]));
   }
   const ordered = (list: Sub[]) => list.slice().sort((a, b) => (orderRef.current.get(a.id) ?? 0) - (orderRef.current.get(b.id) ?? 0));
 
   const onPaid = useCallback(async (s: Sub) => {
     await api.markPaid(s.id);
+    await reload();
+  }, []);
+
+  const onToggleVoid = useCallback(async (s: Sub, voided: boolean) => {
+    await api.setVoided(s.id, voided);
     await reload();
   }, []);
 
@@ -64,10 +75,10 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
     window.setTimeout(() => el.classList.remove("sb-flash"), 1900);
   };
 
-  const next = subs.slice().sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
-  const total = subs.reduce((a, s) => a + monthlyCny(s, rates), 0);
+  const next = activeSubs.slice().sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+  const total = activeSubs.reduce((a, s) => a + monthlyCny(s, rates), 0);
   const byGroup = groups
-    .map((g) => ({ g, v: subs.filter((s) => s.group_id === g.id).reduce((a, s) => a + monthlyCny(s, rates), 0) }))
+    .map((g) => ({ g, v: activeSubs.filter((s) => s.group_id === g.id).reduce((a, s) => a + monthlyCny(s, rates), 0) }))
     .filter((x) => x.v > 0);
 
   return (
@@ -98,29 +109,40 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
         </div>
 
         <div className="flex flex-col gap-section" style={loaded ? undefined : { visibility: "hidden" }}>
-          <Squircle radius={18} className="sb-hero">
+          <Squircle radius={18} className="sb-hero" border>
             <div className="sb-hero-top">
               <div>
                 <div className="sb-eyebrow">下一笔续费</div>
                 <div className="sb-next">
-                  {next ? <NextLine s={next} today={today} rates={rates} /> : (
+                  {next ? (
+                    <NextLine s={next} today={today} rates={rates} onManage={() => openEdit(next, null)} />
+                  ) : (
                     <div>
-                      <b>还没有订阅</b>
-                      <p>点右上角「添加订阅」，粘贴网址就能开始</p>
+                      <b>{voidedSubs.length > 0 ? "暂无生效中的订阅" : "还没有订阅"}</b>
+                      <p>{voidedSubs.length > 0 ? "所有订阅均已作废，可在下方展开恢复或添加新订阅" : "点右上角「添加订阅」，粘贴网址就能开始"}</p>
                     </div>
                   )}
                 </div>
               </div>
               <div className="sb-spend">
-                <div className="big tabular-nums">
-                  <small className="year">一年约 {yuan(total * 12)}</small>
-                  {yuan(total)}
-                  <small className="per">/月</small>
+                <div className="sb-spend-head tabular-nums">
+                  <span className="sb-year-pill">一年约 {yuan(total * 12)}</span>
+                  <div className="big">
+                    {yuan(total)}
+                    <small className="per">/月</small>
+                  </div>
                 </div>
                 <div className="sb-split">
-                  {byGroup.map(({ g, v }) => (
-                    <i key={g.id} style={{ flexGrow: v, background: `var(--series-${g.color})` }} />
-                  ))}
+                  {byGroup.map(({ g, v }) => {
+                    const pct = total > 0 ? Math.max(2, Math.round((v / total) * 100)) : 0;
+                    return (
+                      <i
+                        key={g.id}
+                        title={`${g.name}：每月约 ${yuan(v)}（${pct}%）`}
+                        style={{ flexGrow: v, background: `var(--series-${g.color})` }}
+                      />
+                    );
+                  })}
                 </div>
                 <div className="sb-legend">
                   {byGroup.map(({ g, v }) => (
@@ -132,11 +154,11 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
                 </div>
               </div>
             </div>
-            <Horizon subs={subs} today={today} rates={rates} onPick={pick} />
+            <Horizon subs={activeSubs} today={today} rates={rates} onPick={pick} />
           </Squircle>
 
           {groups.map((g) => {
-            const list = ordered(subs.filter((s) => s.group_id === g.id));
+            const list = ordered(activeSubs.filter((s) => s.group_id === g.id));
             const sum = list.reduce((a, s) => a + monthlyCny(s, rates), 0);
             return (
               <div key={g.id}>
@@ -156,16 +178,48 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
                         rates={rates}
                         onPaid={onPaid}
                         onManage={(sub) => openEdit(sub, null)}
+                        onToggleVoid={onToggleVoid}
                         paidToday={!!lastPaid[s.id] && fmt(new Date(lastPaid[s.id])) === today}
                       />
                     ))}
                   </div>
                 ) : (
-                  <div className="sb-empty">这个分组还没有订阅</div>
+                  <div className="sb-empty">这个分组还没有生效中的订阅</div>
                 )}
               </div>
             );
           })}
+
+          {voidedSubs.length > 0 && (
+            <div className="sb-voided-sec">
+              <button
+                type="button"
+                className={`sb-voided-toggle ${showVoided ? "open" : ""}`}
+                onClick={() => setShowVoided((v) => !v)}
+              >
+                <ChevronRight size={14} className="chev" />
+                <Ban size={13} className="ico" />
+                <span className="title">已作废</span>
+                <span className="meta tabular-nums">{voidedSubs.length} 项 · 已停用不计费</span>
+              </button>
+              {showVoided && (
+                <div className="sb-grid mt-[14px]">
+                  {voidedSubs.map((s) => (
+                    <SubCard
+                      key={s.id}
+                      sub={s}
+                      today={today}
+                      rates={rates}
+                      onPaid={onPaid}
+                      onManage={(sub) => openEdit(sub, null)}
+                      onToggleVoid={onToggleVoid}
+                      paidToday={false}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -184,14 +238,14 @@ export default function SubscriptionsView({ module }: { module: ModuleDef }) {
   );
 }
 
-function NextLine({ s, today, rates }: { s: Sub; today: string; rates: Record<string, number> }) {
+function NextLine({ s, today, rates, onManage }: { s: Sub; today: string; rates: Record<string, number>; onManage: () => void }) {
   const d = diffDays(s.due_date, today);
   const ink = inkOf(level(d));
   const cny = s.currency === "CNY" ? "" : `，约合 ${yuan(toCny(s.amount, s.currency, rates))}`;
   return (
-    <>
+    <button type="button" className="sb-next-btn" onClick={onManage} title="点击管理此订阅">
       <Logo src={s.logo} name={s.name} size={52} radius={13} pad={8} />
-      <div>
+      <div className="text-left">
         <b>{s.name}</b>
         <p className="tabular-nums">
           {d < 0 ? (
@@ -207,6 +261,6 @@ function NextLine({ s, today, rates }: { s: Sub; today: string; rates: Record<st
           )}
         </p>
       </div>
-    </>
+    </button>
   );
 }

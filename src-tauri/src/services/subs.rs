@@ -51,6 +51,10 @@ pub struct Sub {
     pub start_date: String,
     pub due_date: String,
     pub created_ts: i64,
+    #[serde(default)]
+    pub voided: bool,
+    #[serde(default)]
+    pub voided_ts: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -104,7 +108,9 @@ CREATE TABLE IF NOT EXISTS subs (
     cycle      INTEGER NOT NULL,
     start_date TEXT    NOT NULL,
     due_date   TEXT    NOT NULL,
-    created_ts INTEGER NOT NULL
+    created_ts INTEGER NOT NULL,
+    voided     INTEGER NOT NULL DEFAULT 0,
+    voided_ts  INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_subs_group ON subs(group_id);
 CREATE TABLE IF NOT EXISTS sub_payments (
@@ -146,13 +152,26 @@ pub fn add_cycle(due: &str, months: i64, anchor_day: u32) -> Option<String> {
     Some(format!("{ny:04}-{nm:02}-{d:02}"))
 }
 
+/// 老库增量迁移：补齐「已作废」字段，幂等可重跑
+pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let mut st = conn.prepare("PRAGMA table_info(subs)")?;
+    let cols: Vec<String> = st.query_map([], |r| r.get(1))?.collect::<rusqlite::Result<_>>()?;
+    if !cols.iter().any(|c| c == "voided") {
+        conn.execute("ALTER TABLE subs ADD COLUMN voided INTEGER NOT NULL DEFAULT 0", [])?;
+    }
+    if !cols.iter().any(|c| c == "voided_ts") {
+        conn.execute("ALTER TABLE subs ADD COLUMN voided_ts INTEGER", [])?;
+    }
+    Ok(())
+}
+
 // ---------- 数据库 ----------
 
 fn read_group(r: &rusqlite::Row) -> rusqlite::Result<Group> {
     Ok(Group { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, sort: r.get(3)? })
 }
 
-const SUB_COLS: &str = "id, group_id, name, domain, logo, amount, currency, cycle, start_date, due_date, created_ts";
+const SUB_COLS: &str = "id, group_id, name, domain, logo, amount, currency, cycle, start_date, due_date, created_ts, voided, voided_ts";
 fn read_sub(r: &rusqlite::Row) -> rusqlite::Result<Sub> {
     Ok(Sub {
         id: r.get(0)?,
@@ -166,6 +185,8 @@ fn read_sub(r: &rusqlite::Row) -> rusqlite::Result<Sub> {
         start_date: r.get(8)?,
         due_date: r.get(9)?,
         created_ts: r.get(10)?,
+        voided: r.get::<_, i64>(11).unwrap_or(0) != 0,
+        voided_ts: r.get(12)?,
     })
 }
 
@@ -332,8 +353,8 @@ pub fn subs_restore(app: tauri::AppHandle, db: State<'_, Db>, snap: Snapshot) ->
     }
     for s in &snap.subs {
         tx.execute(
-            &format!("INSERT OR REPLACE INTO subs({SUB_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)"),
-            params![s.id, s.group_id, s.name, s.domain, s.logo, s.amount, s.currency, s.cycle, s.start_date, s.due_date, s.created_ts],
+            &format!("INSERT OR REPLACE INTO subs({SUB_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+            params![s.id, s.group_id, s.name, s.domain, s.logo, s.amount, s.currency, s.cycle, s.start_date, s.due_date, s.created_ts, if s.voided { 1i64 } else { 0i64 }, s.voided_ts],
         )
         .map_err(err)?;
     }
@@ -347,6 +368,23 @@ pub fn subs_restore(app: tauri::AppHandle, db: State<'_, Db>, snap: Snapshot) ->
     tx.commit().map_err(err)?;
     super::lan::notify_local_data_changed(&app, "subs");
     Ok(())
+}
+
+/// 作废 / 恢复订阅：作废后不再计入月度/年度费用与到期提醒，但保留历史记录供随时查看或恢复
+#[tauri::command]
+pub fn subs_set_voided(app: tauri::AppHandle, db: State<'_, Db>, id: i64, voided: bool) -> Result<Sub, String> {
+    let conn = db.0.lock().map_err(err)?;
+    let ts = now_ms();
+    let voided_i: i64 = if voided { 1 } else { 0 };
+    let voided_ts: Option<i64> = if voided { Some(ts) } else { None };
+    conn.execute(
+        "UPDATE subs SET voided = ?1, voided_ts = ?2, updated_ts = ?3 WHERE id = ?4",
+        params![voided_i, voided_ts, ts, id],
+    )
+    .map_err(err)?;
+    let saved = conn.query_row(&format!("SELECT {SUB_COLS} FROM subs WHERE id = ?1"), [id], read_sub).map_err(err)?;
+    super::lan::notify_local_data_changed(&app, "subs");
+    Ok(saved)
 }
 
 /// 勾选已续费：记一笔，到期日推后一个周期

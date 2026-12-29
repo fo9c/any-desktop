@@ -10,6 +10,7 @@ import { PageLayout } from "../../ui";
 import { FileRow, FileSection } from "../collector/FileRow";
 import { RailButton, useNarrow } from "../x-collector/View";
 import { EmptyState, ToolCanvas, fileSrc, reduced, source, useFit, useFlash, useImageInput, useSharedSource } from "../imgtool/shared";
+import { ImagePreviewModal, PreviewTriggerButton, useSpacePreview } from "../imgtool/ImagePreviewModal";
 
 interface Line {
   text: string;
@@ -58,6 +59,7 @@ export default function OcrView({
   const rootRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(rootRef);
   const seq = useRef(0);
+  const { open: previewOpen, setOpen: setPreviewOpen } = useSpacePreview(!!res);
 
   const run = useCallback(async (path: string, name: string) => {
     const my = ++seq.current;
@@ -154,7 +156,7 @@ export default function OcrView({
 
   return (
     <PageLayout title={module.title} actions={headerAction}>
-      <div ref={rootRef} className="flex items-start gap-[40px]">
+      <div ref={rootRef} className="flex items-start gap-[28px]">
         <div className="min-w-0 flex-1">
           {narrow && bar && <div className="mb-[12px]">{bar}</div>}
           {narrow && <div className="mb-[16px]">{actions}</div>}
@@ -178,14 +180,14 @@ export default function OcrView({
               />
             }
           >
-            {res && <Picture res={res} hot={hot} setHot={setHot} onCopy={copyLine} copied={copiedLine} />}
+            {res && <Picture res={res} hot={hot} setHot={setHot} onCopy={copyLine} copied={copiedLine} onPreview={() => setPreviewOpen(true)} />}
           </ToolCanvas>
           {narrow && res && <TextList res={res} hot={hot} setHot={setHot} onCopy={copyLine} copied={copiedLine} />}
           {narrow && details && <div className="mt-[24px]">{details}</div>}
         </div>
         {!narrow && (
           // 右栏和画布一样高：模式切换、操作、文件参数在上，认出的文字占满剩下的高度、自己滚动——一屏看全
-          <aside className="sticky top-[96px] flex h-[clamp(380px,62vh,640px)] w-[clamp(260px,26%,320px)] shrink-0 flex-col">
+          <aside className="sticky top-[96px] flex h-[clamp(420px,calc(100vh-164px),840px)] w-[clamp(264px,23%,296px)] shrink-0 flex-col">
             {bar && <div className="mb-[16px]">{bar}</div>}
             {actions}
             {details}
@@ -197,6 +199,21 @@ export default function OcrView({
           </aside>
         )}
       </div>
+      <ImagePreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        source={
+          res
+            ? {
+                src: res.src,
+                label: "原图预览",
+                meta: `${res.width}×${res.height} · ${res.lines.length} 行文字`,
+                width: res.width,
+                height: res.height,
+              }
+            : null
+        }
+      />
     </PageLayout>
   );
 }
@@ -210,14 +227,14 @@ interface LinkProps {
 }
 
 /** 原图 + 每行一个框；指到的那行加深，其余变淡 */
-function Picture({ res, hot, setHot, onCopy, copied }: LinkProps) {
+function Picture({ res, hot, setHot, onCopy, copied, onPreview }: LinkProps & { onPreview: () => void }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const fit = useFit(boxRef, res.width, res.height);
   return (
     <div ref={boxRef} className="absolute inset-0" onPointerLeave={() => setHot(null)}>
       {fit && (
         <div className="absolute" style={{ left: fit.x, top: fit.y, width: fit.w, height: fit.h }}>
-          <img src={fileSrc(res.src)} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none rounded-[4px]" />
+          <img src={fileSrc(res.src)} alt="" draggable={false} onDoubleClick={onPreview} className="absolute inset-0 h-full w-full select-none rounded-[4px]" />
           {res.lines.map((l, i) => {
             const on = hot === i;
             const ok = copied === i;
@@ -248,6 +265,7 @@ function Picture({ res, hot, setHot, onCopy, copied }: LinkProps) {
           })}
         </div>
       )}
+      <PreviewTriggerButton onClick={onPreview} />
     </div>
   );
 }

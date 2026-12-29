@@ -221,6 +221,7 @@ pub fn run() {
             subs::subs_save,
             subs::subs_delete,
             subs::subs_restore,
+            subs::subs_set_voided,
             subs::subs_mark_paid,
             subs::subs_group_reorder,
             subs::subs_payments,

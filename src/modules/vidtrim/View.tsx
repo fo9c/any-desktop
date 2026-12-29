@@ -639,12 +639,12 @@ export default function VidtrimView({
 
   return (
     <PageLayout title={module.title} actions={headerAction}>
-      <div ref={rootRef} className="flex items-start gap-[40px]">
+      <div ref={rootRef} className="flex items-start gap-[28px]">
         <div className="min-w-0 flex-1">
           {narrow && <div className="mb-[16px]">{actions}</div>}
 
           {!video ? (
-            <div className="relative h-[clamp(380px,62vh,580px)] overflow-hidden rounded-[16px] bg-fill-search">
+            <div className="relative h-[clamp(420px,calc(100vh-164px),840px)] overflow-hidden rounded-[16px] bg-fill-search">
               {loading ? (
                 <div className="relative flex h-full items-center justify-center">
                   <div className="xc-sweep absolute inset-0" />
@@ -866,7 +866,7 @@ export default function VidtrimView({
         </div>
 
         {!narrow && (
-          <aside className="sticky top-[96px] flex w-[clamp(260px,26%,320px)] shrink-0 flex-col gap-[28px]">
+          <aside className="sticky top-[96px] flex w-[clamp(264px,23%,296px)] shrink-0 flex-col gap-[24px]">
             {actions}
             <div>
               {settings}

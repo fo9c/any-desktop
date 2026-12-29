@@ -3,7 +3,7 @@
 .vt-stage {
   position: relative;
   width: 100%;
-  height: clamp(290px, 48vh, 470px);
+  height: clamp(320px, calc(100vh - 284px), 680px);
   border-radius: 16px;
   overflow: hidden;
   background: radial-gradient(100% 100% at 50% 0%, #19191f 0%, #0b0b0e 100%);
