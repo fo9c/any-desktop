@@ -580,7 +580,7 @@ export default function TrayApp() {
 
       {/* 7. 问 Annie 圆润输入胶囊 */}
       <div className="tray-ask">
-        <Sparkles size={13} strokeWidth={1.8} className="shrink-0 text-text-3" />
+        <Sparkles size={13.5} strokeWidth={1.8} className="shrink-0 text-text-2" />
         <input
           value={ask}
           onChange={(e) => setAsk(e.target.value)}
@@ -596,11 +596,10 @@ export default function TrayApp() {
         />
         <button
           type="button"
+          disabled={!ask.trim()}
           onClick={() => void sendAsk()}
           aria-label="发送"
-          className={`flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all duration-[120ms] ${
-            ask.trim() ? "scale-100 opacity-100" : "pointer-events-none scale-90 opacity-0"
-          }`}
+          className={`tray-ask-send ${ask.trim() ? "ready" : ""}`}
         >
           <ArrowUp size={13} strokeWidth={2.4} />
         </button>

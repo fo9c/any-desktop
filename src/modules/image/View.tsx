@@ -1,15 +1,14 @@
 // 媒体工具（统一多媒体入口）：
-// 初始不分栏，拖入 / 选择 / 粘贴任意图片或视频后自动识别类型并进入对应的专属处理界面：
-// - 图片 → 自动进入图片处理工作台（抠图 / 识字 / 转换三模式按需切换）
-// - 视频 → 自动进入视频剪辑工作台（胶片时间轴无损快剪 / 精准裁剪 / 静音 / 转 GIF）
-// - 粘贴采集链接 → 自动跳到采集工具解析
+// - 顶栏右侧保持空白干净，绝不与标题争位；
+// - 初始统一中性入口画布：拖入 / 选择 / 粘贴图片或视频后自动识别并进入对应处理界面；
+// - 图片工作台把「抠图 / 识字 / 转换」放在右侧功能栏顶部，与「保存到下载 / 复制 / 换个文件」自然归位，不重复出现两个切换按钮。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ClipboardPaste, Film, FolderPlus, Image as ImageIcon, ImageDown, ScanText, Scissors } from "lucide-react";
+import { ClipboardPaste, FolderPlus, ImageDown, Layers, ScanText, Scissors } from "lucide-react";
 import type { ModuleDef } from "../../core/types";
 import { PageLayout } from "../../ui";
 import { navigateTo } from "../../lib/navigate";
@@ -90,7 +89,6 @@ export default function ImageView({ module }: { module: ModuleDef }) {
       .catch(() => {});
   }, [winMode]);
 
-  // 承接来自「采集工具」（视频截取片段 / 图片处理）的直达跳转
   useEffect(() => {
     const consume = () => {
       const p = peekPendingMedia();
@@ -99,7 +97,6 @@ export default function ImageView({ module }: { module: ModuleDef }) {
         const taken = takePendingMedia();
         if (taken) openImage(taken.path, taken.name);
       } else {
-        // 视频保留给 VidtrimView 挂载时消费
         enterWorkspace("video");
       }
     };
@@ -107,7 +104,6 @@ export default function ImageView({ module }: { module: ModuleDef }) {
     return onPendingMedia(consume);
   }, [openImage, enterWorkspace]);
 
-  // 统一拖放识别：在首页或任意工作台拖入图片/视频，自动路由到对应界面
   useEffect(() => {
     let off: (() => void) | undefined;
     let dead = false;
@@ -157,7 +153,7 @@ export default function ImageView({ module }: { module: ModuleDef }) {
     if (typeof p !== "string") return;
     if (isVideo(p)) openVideo(p, stem(p));
     else if (isImage(p)) openImage(p, stem(p));
-    else setHubErr("暂不支持该文件格式，请选择常见图片或视频文件");
+    else setHubErr("暂不支持该文件格式，请选择常见图片或视频");
   }, [openImage, openVideo]);
 
   const pasteAnyMedia = useCallback(async () => {
@@ -169,7 +165,6 @@ export default function ImageView({ module }: { module: ModuleDef }) {
       if (res.kind === "video") openVideo(res.path, res.name);
       else openImage(res.path, res.name);
     } catch (e) {
-      // 如果剪贴板不是文件或截图，再检查是不是可采集的社媒链接，顺手带去采集解析
       try {
         const text = ((await readText()) ?? "").trim();
         if (isCollectable(text)) {
@@ -186,7 +181,6 @@ export default function ImageView({ module }: { module: ModuleDef }) {
     }
   }, [hubBusy, openImage, openVideo]);
 
-  // 入口页支持直接 Cmd/Ctrl+V 粘贴导入
   useEffect(() => {
     if (!active || workspace !== "hub") return;
     const onKey = (e: KeyboardEvent) => {
@@ -206,73 +200,52 @@ export default function ImageView({ module }: { module: ModuleDef }) {
     setImgMode(v);
   };
 
-  // 1. 统一多媒体入口（未选文件时：干净无分栏，自动识别图片/视频）
+  // 1. 统一极简中性入口（零花哨配色、零顶栏分栏）
   if (workspace === "hub") {
     return (
       <PageLayout title={module.title}>
         <div className="mh-stage">
-          <div className="mh-center">
-            <div className="mh-emblem" aria-hidden="true">
-              <div className="mh-emblem-card img">
-                <ImageIcon size={24} strokeWidth={1.75} />
-              </div>
-              <div className="mh-emblem-card vid">
-                <Film size={24} strokeWidth={1.75} />
-              </div>
-            </div>
-
-            <div className="mh-title">拖入图片或视频，自动进入对应处理</div>
-            <div className="mh-sub">
-              图片自动进入抠图、文字识别与格式转换；视频自动进入胶片时间轴快速剪辑与转 GIF
-            </div>
-
-            <div className="mh-actions">
-              <button type="button" onClick={() => void pickAnyFile()} className="mh-btn-primary">
-                <FolderPlus size={15} />
-                <span>选择图片或视频</span>
-              </button>
-              <button type="button" onClick={() => void pasteAnyMedia()} disabled={hubBusy} className="mh-btn-secondary">
-                <ClipboardPaste size={15} />
-                <span>从剪贴板导入</span>
-                <span className="mh-kbd">{winMode ? "Ctrl V" : "⌘V"}</span>
-              </button>
-            </div>
-
-            {hubErr && <div className="mh-err">{hubErr}</div>}
+          <div className="mh-icon-box" aria-hidden="true">
+            <Layers size={26} strokeWidth={1.7} />
           </div>
 
-          <div className="mh-caps">
-            <div className="mh-cap-card">
-              <div className="mh-cap-icon img">
-                <Scissors size={16} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div className="mh-cap-title">图片处理</div>
-                <div className="mh-cap-desc">智能抠图 · 局部识字 · 格式转换压缩</div>
-              </div>
-            </div>
-            <div className="mh-cap-card">
-              <div className="mh-cap-icon vid">
-                <Film size={16} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div className="mh-cap-title">视频剪辑</div>
-                <div className="mh-cap-desc">无损秒剪 · 精准截取 · 消音 · 转 GIF</div>
-              </div>
-            </div>
+          <div className="mh-title">把图片或视频拖到这里</div>
+          <div className="mh-sub">图片自动进入抠图、识字与转换，视频自动进入剪辑</div>
+
+          <div className="mh-actions">
+            <button
+              type="button"
+              onClick={() => void pickAnyFile()}
+              className="license-btn xc-rail flex h-[34px] items-center gap-[7px] rounded-full px-[15px] text-body font-medium"
+            >
+              <FolderPlus size={15} />
+              选择文件
+            </button>
+            <button
+              type="button"
+              onClick={() => void pasteAnyMedia()}
+              disabled={hubBusy}
+              className="license-btn xc-rail flex h-[34px] items-center gap-[7px] rounded-full px-[15px] text-body font-medium"
+            >
+              <ClipboardPaste size={15} />
+              从剪贴板粘贴
+            </button>
           </div>
+
+          <div className="mh-hint">支持 PNG / JPG / WebP / HEIC · MP4 / MOV / WebM，或直接按 {winMode ? "Ctrl+V" : "⌘V"}</div>
+          {hubErr && <div className="mh-err">{hubErr}</div>}
 
           <AnimatePresence>
             {dragKind && (
               <motion.div
-                className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[20px] bg-[rgba(10,132,255,0.09)] backdrop-blur-[2px]"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[14px] bg-[rgba(10,132,255,0.08)]"
                 style={{ boxShadow: "inset 0 0 0 2px var(--accent)" }}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15 }}
               >
-                <span className="rounded-full bg-accent px-[16px] py-[7px] text-body font-medium text-white shadow-md">
+                <span className="rounded-full bg-accent px-[14px] py-[6px] text-body font-medium text-white">
                   {dragKind === "video" ? "松开进入视频剪辑" : "松开进入图片处理"}
                 </span>
               </motion.div>
@@ -283,67 +256,42 @@ export default function ImageView({ module }: { module: ModuleDef }) {
     );
   }
 
-  // 2. 视频剪辑工作台（自动聚焦剪辑，顶部只留返回入口，不展示无关的图片分栏）
+  // 2. 视频剪辑工作台（右上角留白，操作统一在右侧功能栏）
   if (workspace === "video") {
-    const videoBar = (
-      <button
-        type="button"
-        className="mh-back-btn"
-        onClick={() => {
-          void invoke("vidtrim_clear").catch(() => {});
-          enterWorkspace("hub");
-        }}
-      >
-        <ArrowLeft size={13} />
-        <span>换个文件</span>
-      </button>
-    );
     return (
       <VidtrimView
         key="video"
         module={module}
-        bar={videoBar}
         onCleared={() => enterWorkspace("hub")}
         onDropImage={(path, name) => openImage(path, name)}
       />
     );
   }
 
-  // 3. 图片处理工作台（仅展示图片专属的 抠图 / 识字 / 转换 三档切换）
-  const imgBar = (
-    <div className="flex items-center gap-[8px]">
-      <Segmented
-        items={[
-          { value: "matte" as ImageMode, label: "抠图", icon: Scissors },
-          { value: "ocr" as ImageMode, label: "识字", icon: ScanText },
-          { value: "conv" as ImageMode, label: "转换", icon: ImageDown },
-        ]}
-        value={imgMode}
-        onChange={switchImgMode}
-      />
-      <button
-        type="button"
-        className="mh-back-btn"
-        onClick={() => {
-          source.cur = null;
-          enterWorkspace("hub");
-        }}
-      >
-        <ArrowLeft size={13} />
-        <span>重选</span>
-      </button>
-    </div>
+  // 3. 图片处理工作台（右上角留白，「抠图 / 识字 / 转换」放在右侧功能栏顶部）
+  const modeBar = (
+    <Segmented
+      size="sm"
+      stretch
+      items={[
+        { value: "matte" as ImageMode, label: "抠图", icon: Scissors },
+        { value: "ocr" as ImageMode, label: "识字", icon: ScanText },
+        { value: "conv" as ImageMode, label: "转换", icon: ImageDown },
+      ]}
+      value={imgMode}
+      onChange={switchImgMode}
+    />
   );
 
   if (winMode && imgMode === "matte" && status && !status.native_apple && !status.matte_ready) {
-    return <EngineSetupCard title={module.title} bar={imgBar} kind="matte" status={status} onReady={setStatus} />;
+    return <EngineSetupCard title={module.title} bar={modeBar} kind="matte" status={status} onReady={setStatus} />;
   }
   if (winMode && imgMode === "ocr" && status && !status.native_apple && !status.ocr_ready) {
-    return <EngineSetupCard title={module.title} bar={imgBar} kind="ocr" status={status} onReady={setStatus} />;
+    return <EngineSetupCard title={module.title} bar={modeBar} kind="ocr" status={status} onReady={setStatus} />;
   }
 
   const backToHub = () => enterWorkspace("hub");
-  if (imgMode === "ocr") return <OcrView key="ocr" module={module} bar={imgBar} onCleared={backToHub} />;
-  if (imgMode === "conv") return <ImgconvView key="conv" module={module} bar={imgBar} onCleared={backToHub} />;
-  return <MatteView key="matte" module={module} bar={imgBar} onCleared={backToHub} />;
+  if (imgMode === "ocr") return <OcrView key="ocr" module={module} bar={modeBar} onCleared={backToHub} />;
+  if (imgMode === "conv") return <ImgconvView key="conv" module={module} bar={modeBar} onCleared={backToHub} />;
+  return <MatteView key="matte" module={module} bar={modeBar} onCleared={backToHub} />;
 }

@@ -125,7 +125,7 @@ export default function OcrView({ module, bar, onCleared }: { module: ModuleDef;
         {copiedAll ? "已复制" : "复制全部文字"}
       </RailButton>
       <RailButton onClick={clear} disabled={!res && !busy} icon={<RefreshCw size={15} />}>
-        换一张
+        换个文件
       </RailButton>
       {err && (
         <div className="col-span-2 text-body" style={{ color: "var(--fail)" }}>
@@ -149,9 +149,10 @@ export default function OcrView({ module, bar, onCleared }: { module: ModuleDef;
   );
 
   return (
-    <PageLayout title={module.title} actions={bar}>
+    <PageLayout title={module.title}>
       <div ref={rootRef} className="flex items-start gap-[40px]">
         <div className="min-w-0 flex-1">
+          {narrow && bar && <div className="mb-[12px]">{bar}</div>}
           {narrow && <div className="mb-[16px]">{actions}</div>}
           <ToolCanvas
             resultKey={res?.src ?? null}
@@ -179,8 +180,9 @@ export default function OcrView({ module, bar, onCleared }: { module: ModuleDef;
           {narrow && details && <div className="mt-[24px]">{details}</div>}
         </div>
         {!narrow && (
-          // 右栏和画布一样高：操作、文件参数在上，认出的文字占满剩下的高度、自己滚动——一屏看全
+          // 右栏和画布一样高：模式切换、操作、文件参数在上，认出的文字占满剩下的高度、自己滚动——一屏看全
           <aside className="sticky top-[96px] flex h-[clamp(380px,62vh,640px)] w-[clamp(260px,26%,320px)] shrink-0 flex-col">
+            {bar && <div className="mb-[16px]">{bar}</div>}
             {actions}
             {details}
             {res && (

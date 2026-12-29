@@ -180,7 +180,7 @@ export default function ImgconvView({ module, bar, onCleared }: { module: Module
         {copied ? "已复制" : "复制到剪贴板"}
       </RailButton>
       <RailButton onClick={clear} disabled={!res && !busy} icon={<RefreshCw size={15} />}>
-        换一张
+        换个文件
       </RailButton>
       {err && (
         <div className="col-span-3 text-body" style={{ color: "var(--fail)" }}>
@@ -269,9 +269,10 @@ export default function ImgconvView({ module, bar, onCleared }: { module: Module
   );
 
   return (
-    <PageLayout title={module.title} actions={bar}>
+    <PageLayout title={module.title}>
       <div ref={rootRef} className="flex items-start gap-[40px]">
         <div className="min-w-0 flex-1">
+          {narrow && bar && <div className="mb-[12px]">{bar}</div>}
           {narrow && <div className="mb-[16px]">{actions}</div>}
           <ToolCanvas
             resultKey={res?.out ?? null}
@@ -303,7 +304,8 @@ export default function ImgconvView({ module, bar, onCleared }: { module: Module
           )}
         </div>
         {!narrow && (
-          <aside className="sticky top-[96px] flex w-[clamp(260px,26%,320px)] shrink-0 flex-col gap-[32px]">
+          <aside className="sticky top-[96px] flex w-[clamp(260px,26%,320px)] shrink-0 flex-col gap-[24px]">
+            {bar}
             {actions}
             <div>
               {settings}

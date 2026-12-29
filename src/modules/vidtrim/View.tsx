@@ -95,12 +95,10 @@ const MODE_HINT: Record<TrimMode, string> = {
 
 export default function VidtrimView({
   module,
-  bar,
   onCleared,
   onDropImage,
 }: {
   module: ModuleDef;
-  bar?: React.ReactNode;
   onCleared?: () => void;
   onDropImage?: (path: string, name: string) => void;
 }) {
@@ -529,15 +527,15 @@ export default function VidtrimView({
       className={`${narrow ? "grid grid-cols-3 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${video || loading ? "" : "pointer-events-none opacity-0"}`}
       aria-hidden={!video && !loading}
     >
-      <button
-        type="button"
+      <RailButton
         onClick={() => void exportAndSave()}
         disabled={!video || loading || !!working || winNeedsEngine}
-        className={`vt-primary-btn ${saved ? "ok" : ""}`}
+        tone={saved ? "ok" : undefined}
+        working={working === "save"}
+        icon={working === "save" ? <Loader2 size={15} className="animate-spin" /> : saved ? <FolderOpen size={15} /> : <ArrowDownToLine size={15} />}
       >
-        {working === "save" ? <Loader2 size={15} className="animate-spin" /> : saved ? <FolderOpen size={15} /> : <ArrowDownToLine size={15} />}
-        <span>{working === "save" ? "正在剪辑导出…" : saved ? (win ? "在文件夹中显示" : "在访达中显示") : "导出到下载"}</span>
-      </button>
+        {working === "save" ? "正在剪辑导出…" : saved ? (win ? "在文件夹中显示" : "在访达中显示") : "导出到下载"}
+      </RailButton>
       <RailButton
         onClick={() => void exportAndCopy()}
         disabled={!video || loading || !!working || winNeedsEngine}
@@ -656,7 +654,7 @@ export default function VidtrimView({
   );
 
   return (
-    <PageLayout title={module.title} actions={bar}>
+    <PageLayout title={module.title}>
       <div ref={rootRef} className="flex items-start gap-[40px]">
         <div className="min-w-0 flex-1">
           {narrow && <div className="mb-[16px]">{actions}</div>}
