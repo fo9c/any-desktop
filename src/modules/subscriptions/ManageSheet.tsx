@@ -1,31 +1,14 @@
-// 管理：左栏分组（拖动排序；点铅笔展开改名称、颜色、删除；新建；底部独立「已作废」归档），右栏条目（单击名称或头像即编辑、一键作废/恢复、删除、添加）。
+// 管理订阅设置弹窗：双栏分屏（左侧微沉侧栏 + 滑动选中态 + 分组拖拽排序；右侧丝滑切换过渡 + 卡片式列表 + 一键作废/恢复/编辑/删除）。
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import { Ban, RotateCcw } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Ban, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import Sheet from "./Sheet";
 import Logo from "./Logo";
 import { api, reload, setGroupsLocal } from "./api";
 import { Disclosure } from "../../core/AccountsSection";
 import Morph from "./Morph";
-import { cycleWord, diffDays, inkOf, level, md, monthlyCny, parse, price, toCny, yuan } from "./logic";
+import { cycleWord, diffDays, inkOf, level, md, monthlyCny, parse, price, say, toCny, yuan } from "./logic";
 import type { Group, Sub } from "./types";
-
-const I = {
-  edit: (
-    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
-      <path d="M9.5 2.5l2 2L5 11H3V9z" />
-    </svg>
-  ),
-  del: (
-    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-      <path d="M2.5 4h9M5.5 4V2.5h3V4M3.5 4l.6 7.5h5.8l.6-7.5" />
-    </svg>
-  ),
-  plus: (
-    <svg viewBox="0 0 12 12">
-      <path d="M6 1v10M1 6h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  ),
-};
 
 interface Props {
   open: boolean;
@@ -40,13 +23,13 @@ interface Props {
 type Sel = number | "all" | "voided";
 
 export default function ManageSheet({ open, groups, subs, rates, today, onClose, onEdit }: Props) {
+  const reduced = !!useReducedMotion();
   const [sel, setSel] = useState<Sel>("all");
   const [q, setQ] = useState("");
   const [editingGroup, setEditingGroup] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [confirmGroup, setConfirmGroup] = useState<number | null>(null);
   const [confirmItem, setConfirmItem] = useState<number | null>(null);
-  // 正在收起消失的行（动画结束后才真正删除）
   const [leaving, setLeaving] = useState<{ group?: number; sub?: number }>({});
 
   useEffect(() => {
@@ -64,6 +47,7 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
 
   const activeSubs = subs.filter((s) => !s.voided);
   const voidedSubs = subs.filter((s) => !!s.voided);
+  const totalMonthly = activeSubs.reduce((a, s) => a + monthlyCny(s, rates), 0);
 
   const query = q.trim().toLowerCase();
   const list = (query
@@ -80,6 +64,7 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
   const selGroup = typeof sel === "number" ? groups.find((g) => g.id === sel) : null;
   const showGroupName = !!query || sel === "all" || sel === "voided";
   const activeSum = list.filter((s) => !s.voided).reduce((a, s) => a + monthlyCny(s, rates), 0);
+  const viewKey = query ? `q:${query}` : `sel:${sel}`;
 
   const hl = (t: string): ReactNode => {
     if (!query) return t;
@@ -98,14 +83,14 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
     setEditingGroup(null);
     setConfirmGroup(null);
     setLeaving({ group: g.id });
-    await new Promise((r) => setTimeout(r, 320));
+    await new Promise((r) => setTimeout(r, 280));
     await api.deleteGroup(g.id).catch(() => {});
     await reload();
     setLeaving({});
   }
   async function deleteSub(s: Sub) {
     setLeaving({ sub: s.id });
-    await new Promise((r) => setTimeout(r, 320));
+    await new Promise((r) => setTimeout(r, 280));
     await api.remove(s.id).catch(() => {});
     setConfirmItem(null);
     await reload();
@@ -119,28 +104,56 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
 
   return (
     <Sheet open={open} onClose={onClose} className="sb-manage" layer={60}>
+      {/* 顶栏：标题汇总 + 胶囊搜索框 + 完成按钮 */}
       <div className="sb-m-head">
-        <h3>管理订阅</h3>
-        <div className="sb-search">
-          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-            <circle cx="6" cy="6" r="4.5" />
-            <path d="M9.5 9.5L13 13" />
-          </svg>
-          <input className="sb-field" placeholder="搜索名称或网址" value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} />
+        <div className="sb-m-head-title">
+          <h3>管理订阅</h3>
+          <span className="sb-m-head-sub tabular-nums">
+            {activeSubs.length} 项生效 · 每月约 {yuan(totalMonthly)}
+            {voidedSubs.length > 0 ? ` · ${voidedSubs.length} 项已作废` : ""}
+          </span>
         </div>
-        <button type="button" className="sb-btn" onClick={onClose}>
+        <div className="sb-search">
+          <Search size={13} className="sb-search-ico" />
+          <input
+            className="sb-field"
+            placeholder="搜索名称或网址…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            spellCheck={false}
+          />
+          {q && (
+            <button type="button" className="sb-search-clear" aria-label="清除搜索" onClick={() => setQ("")}>
+              <X size={12} />
+            </button>
+          )}
+        </div>
+        <button type="button" className="sb-btn primary" onClick={onClose}>
           完成
         </button>
       </div>
 
       <div className="sb-m-body" onClick={() => confirmItem !== null && setConfirmItem(null)}>
-        <div className="sb-m-groups">
-          <div className={`sb-g-row ${sel === "all" && !query ? "on" : ""}`} onClick={() => (setSel("all"), setQ(""))}>
+        {/* 左栏：系统设置风微沉侧栏 */}
+        <aside className="sb-m-groups">
+          <div className="sb-m-sec-lbl">总览</div>
+          <div
+            className={`sb-g-row ${sel === "all" && !query ? "on" : ""}`}
+            onClick={() => (setSel("all"), setQ(""))}
+          >
+            {sel === "all" && !query && (
+              <motion.span
+                layoutId="sb-manage-nav-pill"
+                className="sb-g-pill"
+                transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 38 }}
+              />
+            )}
             <span className="dot" style={{ background: "var(--accent)" }} />
             <span className="nm">生效中</span>
             <span className="ct tabular-nums">{activeSubs.length}</span>
           </div>
-          <div className="sb-g-sep" />
+
+          <div className="sb-m-sec-lbl mt-[10px]">分组（可拖动排序）</div>
           <GroupList
             groups={groups}
             subs={activeSubs}
@@ -148,17 +161,19 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
             editing={editingGroup}
             confirm={confirmGroup}
             leaving={leaving.group ?? null}
+            reduced={reduced}
             onSelect={(id) => (setSel(id), setQ(""))}
             onEdit={(id) => (setEditingGroup((cur) => (cur === id ? null : id)), setConfirmGroup(null))}
             onConfirm={setConfirmGroup}
             onDelete={deleteGroup}
           />
+
           {adding ? (
             <div className="sb-g-row on">
               <span className="dot" style={{ background: `var(--series-${(groups.length % 6) + 1})` }} />
               <NameInput
                 initial=""
-                placeholder="分组名称"
+                placeholder="输入新分组名…"
                 onDone={async (v) => {
                   setAdding(false);
                   if (v) {
@@ -171,99 +186,155 @@ export default function ManageSheet({ open, groups, subs, rates, today, onClose,
             </div>
           ) : (
             <button type="button" className="sb-g-add" onClick={() => setAdding(true)}>
-              {I.plus}新建分组
+              <Plus size={13} />
+              新建分组
             </button>
           )}
-          <div className="sb-g-sep" />
-          <div className={`sb-g-row voided-nav ${sel === "voided" && !query ? "on" : ""}`} onClick={() => (setSel("voided"), setQ(""))}>
-            <Ban size={12} className="shrink-0 text-text-3" />
+
+          <div className="sb-m-sec-lbl mt-auto pt-[14px]">归档</div>
+          <div
+            className={`sb-g-row voided-nav ${sel === "voided" && !query ? "on" : ""}`}
+            onClick={() => (setSel("voided"), setQ(""))}
+          >
+            {sel === "voided" && !query && (
+              <motion.span
+                layoutId="sb-manage-nav-pill"
+                className="sb-g-pill"
+                transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 38 }}
+              />
+            )}
+            <Ban size={12} className="relative z-[1] shrink-0 text-text-3" />
             <span className="nm">已作废</span>
             <span className="ct tabular-nums">{voidedSubs.length}</span>
           </div>
-        </div>
+        </aside>
 
+        {/* 右栏：带平滑过渡动画的订阅列表卡片 */}
         <div className="sb-m-items">
-          <div className="sb-m-title">
-            <b>{query ? `搜索「${q.trim()}」` : sel === "voided" ? "已作废订阅" : (selGroup?.name ?? "生效中的订阅")}</b>
-            <span className="tabular-nums">
-              {sel === "voided"
-                ? `${list.length} 项 · 不计费`
-                : `${list.length} 项${activeSum > 0 ? ` · 每月约 ${yuan(activeSum)}` : ""}`}
-            </span>
-          </div>
-          {list.map((s) => {
-            const isVoided = !!s.voided;
-            const d = diffDays(s.due_date, today);
-            const g = groups.find((x) => x.id === s.group_id);
-            const confirming = confirmItem === s.id;
-            return (
-              <div
-                key={s.id}
-                className={`sb-i-row ${isVoided ? "voided" : ""} ${confirming ? "confirm" : ""} ${leaving.sub === s.id ? "leaving" : ""}`}
-                onClick={() => !confirming && onEdit(s, null)}
-              >
-                <div className="sb-i-logo">
-                  <Logo src={s.logo} name={s.name} size={28} radius={7} pad={4} />
-                </div>
-                <div className="nm">
-                  <b>{hl(s.name)}</b>
-                  <span>
-                    {showGroupName && g ? `${g.name}　` : ""}
-                    {hl(s.domain)}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={viewKey}
+              initial={reduced ? { opacity: 1 } : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: reduced ? 0 : 0.16, ease: [0.2, 0, 0, 1] }}
+              className="sb-m-pane"
+            >
+              <div className="sb-m-title-bar">
+                <div className="sb-m-title-left">
+                  {selGroup && <span className="dot" style={{ background: `var(--series-${selGroup.color})` }} />}
+                  {sel === "voided" && !query && <Ban size={14} className="text-text-3" />}
+                  <b>{query ? `搜索「${q.trim()}」` : sel === "voided" ? "已作废订阅" : (selGroup?.name ?? "生效中的订阅")}</b>
+                  <span className="sb-m-count-pill tabular-nums">
+                    {sel === "voided" && !query
+                      ? `${list.length} 项 · 不计费`
+                      : `${list.length} 项${activeSum > 0 ? ` · 每月约 ${yuan(activeSum)}` : ""}`}
                   </span>
                 </div>
-                <div className="amt tabular-nums">
-                  {cycleWord(s.cycle)} {price(s.amount, s.currency)}
-                  {s.currency !== "CNY" && <small>约 {yuan(toCny(s.amount, s.currency, rates))}</small>}
-                </div>
-                <div className="dt tabular-nums" style={{ color: isVoided ? undefined : inkOf(level(d)) }}>
-                  {isVoided ? <span className="sb-void-pill">已作废</span> : md(parse(s.due_date))}
-                </div>
-                <div className="tools" onClick={(e) => e.stopPropagation()}>
+                {!query && sel !== "voided" && (
                   <button
                     type="button"
-                    className="sb-icon-btn edit"
-                    title={isVoided ? "恢复启用" : "作废（不计费）"}
-                    onClick={() => void toggleVoidSub(s)}
+                    className="sb-btn"
+                    onClick={() => onEdit(null, selGroup?.id ?? null)}
                   >
-                    {isVoided ? <RotateCcw size={13} /> : <Ban size={13} />}
+                    <Plus size={13} />
+                    添加订阅
                   </button>
-                  <button type="button" className="sb-icon-btn edit" title="编辑" onClick={() => onEdit(s, null)}>
-                    {I.edit}
-                  </button>
-                  <Morph
-                    active={confirming}
-                    className="trash"
-                    title="删除"
-                    padIdle={6}
-                    padActive={10}
-                    idle={I.del}
-                    confirm="删除"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (confirming) void deleteSub(s);
-                      else setConfirmItem(s.id);
-                    }}
-                  />
-                </div>
+                )}
               </div>
-            );
-          })}
-          {!list.length && (
-            <div className="sb-m-empty">
-              {query ? "没有找到匹配的订阅" : sel === "voided" ? "还没有作废的订阅" : "这个分组还没有生效中的订阅"}
-            </div>
-          )}
-          {!query && sel !== "voided" && (
-            <button type="button" className="sb-i-add" onClick={() => onEdit(null, selGroup?.id ?? null)}>
-              <i>
-                <svg viewBox="0 0 12 12" width="12" height="12">
-                  <path d="M6 1.5v9M1.5 6h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </i>
-              添加订阅{selGroup ? `到「${selGroup.name}」` : ""}
-            </button>
-          )}
+
+              {list.length > 0 ? (
+                <div className="sb-m-list-card">
+                  {list.map((s) => {
+                    const isVoided = !!s.voided;
+                    const d = diffDays(s.due_date, today);
+                    const lv = isVoided ? "" : level(d);
+                    const g = groups.find((x) => x.id === s.group_id);
+                    const confirming = confirmItem === s.id;
+                    return (
+                      <div
+                        key={s.id}
+                        className={`sb-i-row ${isVoided ? "voided" : ""} ${confirming ? "confirm" : ""} ${leaving.sub === s.id ? "leaving" : ""}`}
+                        onClick={() => !confirming && onEdit(s, null)}
+                      >
+                        <div className="sb-i-logo">
+                          <Logo src={s.logo} name={s.name} size={32} radius={8} pad={5} />
+                        </div>
+                        <div className="nm">
+                          <div className="nm-top">
+                            <b>{hl(s.name)}</b>
+                            {showGroupName && g && (
+                              <span className="sb-i-grp">
+                                <i style={{ background: `var(--series-${g.color})` }} />
+                                {g.name}
+                              </span>
+                            )}
+                          </div>
+                          <span className="dom">{hl(s.domain)}</span>
+                        </div>
+                        <div className="amt tabular-nums">
+                          <span>
+                            {cycleWord(s.cycle)} {price(s.amount, s.currency)}
+                          </span>
+                          {s.currency !== "CNY" && <small>约 {yuan(toCny(s.amount, s.currency, rates))}</small>}
+                        </div>
+                        <div className="dt tabular-nums">
+                          {isVoided ? (
+                            <span className="sb-void-pill">已作废</span>
+                          ) : (
+                            <>
+                              <span style={{ color: inkOf(lv) }}>{md(parse(s.due_date))}</span>
+                              <small style={{ color: inkOf(lv) }}>{say(d)}</small>
+                            </>
+                          )}
+                        </div>
+                        <div className="tools" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="sb-icon-btn edit"
+                            title={isVoided ? "恢复启用" : "作废（不计费）"}
+                            onClick={() => void toggleVoidSub(s)}
+                          >
+                            {isVoided ? <RotateCcw size={13} /> : <Ban size={13} />}
+                          </button>
+                          <button type="button" className="sb-icon-btn edit" title="编辑详情" onClick={() => onEdit(s, null)}>
+                            <Pencil size={13} />
+                          </button>
+                          <Morph
+                            active={confirming}
+                            className="trash"
+                            title="删除"
+                            padIdle={6}
+                            padActive={10}
+                            idle={<Trash2 size={13} />}
+                            confirm="删除"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (confirming) void deleteSub(s);
+                              else setConfirmItem(s.id);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="sb-m-empty-card">
+                  <div className="t">
+                    {query ? "没有找到匹配的订阅" : sel === "voided" ? "还没有作废的订阅" : "这个分组还没有生效中的订阅"}
+                  </div>
+                  <div className="s">
+                    {query
+                      ? "试试更换关键词，或清空搜索查看全部订阅"
+                      : sel === "voided"
+                        ? "封号或不再续约的订阅，可以在管理详情里点「作废订阅」移入此处"
+                        : "点击右上角「添加订阅」即可快速录入并自动识别图标"}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
     </Sheet>
@@ -299,7 +370,7 @@ function NameInput({ initial, placeholder, onDone }: { initial: string; placehol
   );
 }
 
-const STEP = 36; // 分组行高 34 + 间距 2
+const STEP = 36;
 const COLORS = [1, 2, 3, 4, 5, 6];
 
 interface GLProps {
@@ -309,14 +380,14 @@ interface GLProps {
   sel: number | null;
   editing: number | null;
   confirm: number | null;
+  reduced: boolean;
   onSelect: (id: number) => void;
   onEdit: (id: number) => void;
   onConfirm: (id: number | null) => void;
   onDelete: (g: Group) => void;
 }
 
-/** 分组列表：按住拖动排序（松手前先滑到目标位置，再换顺序，首尾帧一致）；铅笔展开编辑面板 */
-function GroupList({ groups, subs, sel, editing, confirm, leaving, onSelect, onEdit, onConfirm, onDelete }: GLProps) {
+function GroupList({ groups, subs, sel, editing, confirm, leaving, reduced, onSelect, onEdit, onConfirm, onDelete }: GLProps) {
   const [drag, setDrag] = useState<{ id: number; from: number; dy: number; settle: boolean } | null>(null);
   const start = useRef<{ id: number; from: number; y: number; moved: boolean } | null>(null);
   const to = drag ? Math.max(0, Math.min(groups.length - 1, drag.from + Math.round(drag.dy / STEP))) : -1;
@@ -368,10 +439,11 @@ function GroupList({ groups, subs, sel, editing, confirm, leaving, onSelect, onE
         const n = subs.filter((s) => s.group_id === g.id).length;
         const dragging = drag?.id === g.id;
         const open = editing === g.id;
+        const active = sel === g.id;
         return (
           <div key={g.id} data-gid={g.id}>
             <div
-              className={`sb-g-row ${sel === g.id ? "on" : ""} ${dragging ? "dragging" : ""} ${open ? "editing" : ""} ${leaving === g.id ? "leaving" : ""}`}
+              className={`sb-g-row ${active ? "on" : ""} ${dragging ? "dragging" : ""} ${open ? "editing" : ""} ${leaving === g.id ? "leaving" : ""}`}
               style={{
                 transform: `translateY(${offset(i, g.id)}px)`,
                 transition: drag && (!dragging || drag.settle) ? "transform 0.2s var(--sb-ease), background 0.2s, box-shadow 0.2s" : drag ? "none" : undefined,
@@ -381,12 +453,19 @@ function GroupList({ groups, subs, sel, editing, confirm, leaving, onSelect, onE
               onPointerUp={up}
               onPointerCancel={() => ((start.current = null), setDrag(null))}
             >
+              {active && !dragging && (
+                <motion.span
+                  layoutId="sb-manage-nav-pill"
+                  className="sb-g-pill"
+                  transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 38 }}
+                />
+              )}
               <span className="dot" style={{ background: `var(--series-${g.color})` }} />
               <span className="nm">{g.name}</span>
               <span className="end">
                 <span className="ct tabular-nums">{n}</span>
                 <button type="button" className="sb-icon-btn edit" title="编辑分组" onClick={() => onEdit(g.id)}>
-                  {I.edit}
+                  <Pencil size={12} />
                 </button>
               </span>
             </div>
@@ -408,7 +487,15 @@ function GroupList({ groups, subs, sel, editing, confirm, leaving, onSelect, onE
   );
 }
 
-function GroupEditor({ open, g, count, confirming, onConfirm, onDelete, onDone }: {
+function GroupEditor({
+  open,
+  g,
+  count,
+  confirming,
+  onConfirm,
+  onDelete,
+  onDone,
+}: {
   open: boolean;
   g: Group;
   count: number;
@@ -431,7 +518,6 @@ function GroupEditor({ open, g, count, confirming, onConfirm, onDelete, onDone }
     if (!nm) return;
     api.saveGroup(nm, g.id, patch.color).then(reload).catch(() => {});
   };
-  // 点面板以外的地方 = 保存并收起
   const latest = useRef({ name, g, onDone });
   latest.current = { name, g, onDone };
   useEffect(() => {
@@ -483,7 +569,15 @@ function GroupEditor({ open, g, count, confirming, onConfirm, onDelete, onDone }
           confirm={count ? `连同 ${count} 项删除` : "确认删除"}
           onClick={() => (confirming ? onDelete() : onConfirm(true))}
         />
-        <Morph active={confirming} className="done" padIdle={10} padActive={10} idle="完成" confirm="取消" onClick={() => (confirming ? onConfirm(false) : onDone())} />
+        <Morph
+          active={confirming}
+          className="done"
+          padIdle={10}
+          padActive={10}
+          idle="完成"
+          confirm="取消"
+          onClick={() => (confirming ? onConfirm(false) : onDone())}
+        />
       </div>
     </div>
   );

@@ -1,6 +1,23 @@
-// 居中面板：挂载后下一帧再加 show，关闭时先去掉 show、过渡结束再卸载，首尾帧都和静止状态一致（DESIGN.md §8）。
-import { useEffect, useState, type ReactNode } from "react";
+// 居中毛玻璃弹窗：统一弹簧入场/退场动效与顶部栈式 Esc 关闭（多层弹窗叠加时只关闭最上层）。
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+
+const escStack: (() => void)[] = [];
+let escBound = false;
+
+function ensureEscListener() {
+  if (escBound) return;
+  escBound = true;
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const top = escStack[escStack.length - 1];
+    if (top) {
+      e.preventDefault();
+      top();
+    }
+  });
+}
 
 interface Props {
   open: boolean;
@@ -12,35 +29,55 @@ interface Props {
 }
 
 export default function Sheet({ open, onClose, className, layer = 50, children }: Props) {
-  const [mounted, setMounted] = useState(open);
-  const [shown, setShown] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-      const r = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
-      return () => cancelAnimationFrame(r);
-    }
-    setShown(false);
-    const t = window.setTimeout(() => setMounted(false), 450);
-    return () => window.clearTimeout(t);
-  }, [open]);
+  const reduced = !!useReducedMotion();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    ensureEscListener();
+    const handler = () => closeRef.current();
+    escStack.push(handler);
+    return () => {
+      const idx = escStack.lastIndexOf(handler);
+      if (idx >= 0) escStack.splice(idx, 1);
+    };
+  }, [open]);
 
-  if (!mounted) return null;
   return createPortal(
-    <>
-      <div className={`sb-scrim ${shown ? "show" : ""}`} style={{ zIndex: layer, pointerEvents: open ? "auto" : "none" }} onClick={onClose} />
-      <div className={`sb-sheet ${className} ${shown ? "show" : ""}`} style={{ zIndex: layer + 1, pointerEvents: open ? "auto" : "none" }}>
-        {children}
-      </div>
-    </>,
+    <AnimatePresence>
+      {open && (
+        <div
+          className="sb-modal-root"
+          style={{ zIndex: layer }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            className="sb-scrim"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduced ? 0 : 0.2, ease: [0.2, 0, 0, 1] }}
+            onClick={onClose}
+          />
+          <motion.div
+            className={`sb-sheet ${className}`}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 6 }}
+            transition={
+              reduced
+                ? { duration: 0.08 }
+                : { type: "spring", stiffness: 460, damping: 34, mass: 0.85 }
+            }
+            onClick={(e) => e.stopPropagation()}
+          >
+            {children}
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>,
     document.body,
   );
 }

@@ -1,5 +1,6 @@
 // 添加 / 编辑订阅（单条订阅管理详情）：粘贴网址自动抓图标与名称；支持查看周期进度与续费历史、回退一期、提前续费、一键作废/恢复与删除。
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Ban, RotateCcw, Trash2, X } from "lucide-react";
 import Sheet from "./Sheet";
 import Logo from "./Logo";
@@ -202,18 +203,29 @@ export default function EditSheet({ open, editing, defaultGroup, groups, rates, 
         </button>
       </div>
 
-      {editing && voided && (
-        <div className="sb-voided-banner">
-          <div className="txt">
-            <Ban size={14} />
-            <span>已作废，不计入月/年费用，也不会触发续费提醒</span>
-          </div>
-          <button type="button" className="sb-btn" disabled={busy} onClick={() => void toggleVoid()}>
-            <RotateCcw size={12} />
-            恢复启用
-          </button>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {editing && voided && (
+          <motion.div
+            key="voided-banner"
+            initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+            animate={{ opacity: 1, height: "auto", marginBottom: 14 }}
+            exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+            transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+            style={{ overflow: "hidden" }}
+          >
+            <div className="sb-voided-banner" style={{ marginBottom: 0 }}>
+              <div className="txt">
+                <Ban size={14} />
+                <span>已作废，不计入月/年费用，也不会触发续费提醒</span>
+              </div>
+              <button type="button" className="sb-btn" disabled={busy} onClick={() => void toggleVoid()}>
+                <RotateCcw size={12} />
+                恢复启用
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="sb-urlbox" onClick={() => confirmDel && setConfirmDel(false)}>
         <div className={`sb-slot ${loading ? "loading" : ""} ${voided ? "voided" : ""}`}>
