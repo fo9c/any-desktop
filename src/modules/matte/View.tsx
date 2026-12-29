@@ -5,7 +5,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "motion/react";
-import { ArrowDownToLine, Check, ClipboardPaste, Copy, Film, FolderOpen, Image as ImageIcon, ImagePlus, Loader2, RefreshCw, Scissors } from "lucide-react";
+import { ArrowDownToLine, Check, ClipboardPaste, Copy, Film, FolderOpen, Image as ImageIcon, ImagePlus, Loader2, Scissors } from "lucide-react";
 import { FileRow, FileSection } from "../collector/FileRow";
 import type { ModuleDef } from "../../core/types";
 import { PageLayout } from "../../ui";
@@ -52,7 +52,15 @@ export const CHECKER: React.CSSProperties = {
   backgroundSize: "16px 16px",
 };
 
-export default function MatteView({ module, bar, onCleared }: { module: ModuleDef; bar?: React.ReactNode; onCleared?: () => void }) {
+export default function MatteView({
+  module,
+  bar,
+  headerAction,
+}: {
+  module: ModuleDef;
+  bar?: React.ReactNode;
+  headerAction?: React.ReactNode;
+}) {
   const [res, setRes] = useState<MatteOut | null>(last);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -127,7 +135,6 @@ export default function MatteView({ module, bar, onCleared }: { module: ModuleDe
     setErr("");
     setSaved(null);
     void invoke("matte_clear").catch(() => {});
-    onCleared?.();
   }
 
   const takeRef = useRef(take);
@@ -192,7 +199,7 @@ export default function MatteView({ module, bar, onCleared }: { module: ModuleDe
   const actions = (
     // 还没有图时操作按钮不露面（位置照留，结果出来淡入，不挤动布局）
     <div
-      className={`${narrow ? "grid grid-cols-3 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${res || busy ? "" : "pointer-events-none opacity-0"}`}
+      className={`${narrow ? "grid grid-cols-2 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${res || busy ? "" : "pointer-events-none opacity-0"}`}
       aria-hidden={!res && !busy}
     >
       <RailButton
@@ -213,11 +220,8 @@ export default function MatteView({ module, bar, onCleared }: { module: ModuleDe
       >
         {copied ? "已复制" : "复制到剪贴板"}
       </RailButton>
-      <RailButton onClick={clear} disabled={!res && !busy} icon={<RefreshCw size={15} />}>
-        换个文件
-      </RailButton>
       {err && (
-        <div className="col-span-3 text-body" style={{ color: "var(--fail)" }}>
+        <div className="col-span-2 text-body" style={{ color: "var(--fail)" }}>
           {err}
         </div>
       )}
@@ -281,7 +285,7 @@ export default function MatteView({ module, bar, onCleared }: { module: ModuleDe
   );
 
   return (
-    <PageLayout title={module.title}>
+    <PageLayout title={module.title} actions={headerAction}>
       <div ref={rootRef} className="flex items-start gap-[40px]">
         <div className="min-w-0 flex-1">
           {narrow && bar && <div className="mb-[12px]">{bar}</div>}

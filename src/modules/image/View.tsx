@@ -8,7 +8,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
-import { ClipboardPaste, FolderPlus, ImageDown, Layers, ScanText, Scissors } from "lucide-react";
+import { ClipboardPaste, FolderPlus, ImageDown, Layers, RefreshCw, ScanText, Scissors } from "lucide-react";
 import type { ModuleDef } from "../../core/types";
 import { PageLayout } from "../../ui";
 import { navigateTo } from "../../lib/navigate";
@@ -21,7 +21,7 @@ import Segmented from "../license/Segmented";
 import MatteView from "../matte/View";
 import OcrView from "../ocr/View";
 import ImgconvView from "../imgconv/View";
-import VidtrimView, { VIDEO_EXTS, isVideo } from "../vidtrim/View";
+import VidtrimView, { VIDEO_EXTS, clearVidtrimCache, isVideo } from "../vidtrim/View";
 import { EXTS as IMAGE_EXTS, isImage, source, stem } from "../imgtool/shared";
 import EngineSetupCard, { type AiEngineStatus } from "./EngineSetupCard";
 import "./media-hub.css";
@@ -256,19 +256,42 @@ export default function ImageView({ module }: { module: ModuleDef }) {
     );
   }
 
-  // 2. 视频剪辑工作台（右上角留白，操作统一在右侧功能栏）
+  // 顶栏右上角：与「媒体工具」标题平齐的独立「重选」按钮（不混在下方正式操作区里）
+  const reselectBtn = (
+    <button
+      type="button"
+      onClick={() => {
+        if (workspace === "video") {
+          clearVidtrimCache();
+          void invoke("vidtrim_clear").catch(() => {});
+        } else {
+          source.cur = null;
+          void invoke("matte_clear").catch(() => {});
+          void invoke("imgtool_clear", { tool: "ocr" }).catch(() => {});
+          void invoke("imgtool_clear", { tool: "imgconv" }).catch(() => {});
+        }
+        enterWorkspace("hub");
+      }}
+      className="license-btn xc-rail flex h-[30px] items-center gap-[6px] rounded-full px-[12px] text-[12.5px] font-medium"
+    >
+      <RefreshCw size={13} />
+      <span>重选</span>
+    </button>
+  );
+
+  // 2. 视频剪辑工作台（右上角独立「重选」，右侧功能区只留导出/复制/设置）
   if (workspace === "video") {
     return (
       <VidtrimView
         key="video"
         module={module}
-        onCleared={() => enterWorkspace("hub")}
+        headerAction={reselectBtn}
         onDropImage={(path, name) => openImage(path, name)}
       />
     );
   }
 
-  // 3. 图片处理工作台（右上角留白，「抠图 / 识字 / 转换」放在右侧功能栏顶部）
+  // 3. 图片处理工作台（右上角独立「重选」，右侧功能区只留 抠图/识字/转换 + 保存/复制/参数）
   const modeBar = (
     <Segmented
       size="sm"
@@ -284,14 +307,13 @@ export default function ImageView({ module }: { module: ModuleDef }) {
   );
 
   if (winMode && imgMode === "matte" && status && !status.native_apple && !status.matte_ready) {
-    return <EngineSetupCard title={module.title} bar={modeBar} kind="matte" status={status} onReady={setStatus} />;
+    return <EngineSetupCard title={module.title} bar={reselectBtn} kind="matte" status={status} onReady={setStatus} />;
   }
   if (winMode && imgMode === "ocr" && status && !status.native_apple && !status.ocr_ready) {
-    return <EngineSetupCard title={module.title} bar={modeBar} kind="ocr" status={status} onReady={setStatus} />;
+    return <EngineSetupCard title={module.title} bar={reselectBtn} kind="ocr" status={status} onReady={setStatus} />;
   }
 
-  const backToHub = () => enterWorkspace("hub");
-  if (imgMode === "ocr") return <OcrView key="ocr" module={module} bar={modeBar} onCleared={backToHub} />;
-  if (imgMode === "conv") return <ImgconvView key="conv" module={module} bar={modeBar} onCleared={backToHub} />;
-  return <MatteView key="matte" module={module} bar={modeBar} onCleared={backToHub} />;
+  if (imgMode === "ocr") return <OcrView key="ocr" module={module} bar={modeBar} headerAction={reselectBtn} />;
+  if (imgMode === "conv") return <ImgconvView key="conv" module={module} bar={modeBar} headerAction={reselectBtn} />;
+  return <MatteView key="matte" module={module} bar={modeBar} headerAction={reselectBtn} />;
 }

@@ -15,7 +15,6 @@ import {
   Loader2,
   Pause,
   Play,
-  RefreshCw,
   RotateCcw,
   Scissors,
   Volume2,
@@ -72,6 +71,12 @@ let cachedEnd = 0;
 let cachedMode: TrimMode = "fast";
 let cachedAudio: AudioOpt = "keep";
 
+export function clearVidtrimCache(): void {
+  cachedVideo = null;
+  cachedStart = 0;
+  cachedEnd = 0;
+}
+
 function fmtTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "00:00.0";
   const m = Math.floor(sec / 60);
@@ -95,11 +100,11 @@ const MODE_HINT: Record<TrimMode, string> = {
 
 export default function VidtrimView({
   module,
-  onCleared,
+  headerAction,
   onDropImage,
 }: {
   module: ModuleDef;
-  onCleared?: () => void;
+  headerAction?: React.ReactNode;
   onDropImage?: (path: string, name: string) => void;
 }) {
   const [video, setVideo] = useState<VideoInfo | null>(cachedVideo);
@@ -479,24 +484,6 @@ export default function VidtrimView({
     }
   }
 
-  function clear() {
-    seq.current++;
-    cachedVideo = null;
-    cachedStart = 0;
-    cachedEnd = 0;
-    setVideo(null);
-    setDuration(0);
-    setStart(0);
-    setEnd(0);
-    setCurTime(0);
-    setPlaying(false);
-    setOut(null);
-    setSaved(null);
-    setErr("");
-    void invoke("vidtrim_clear").catch(() => {});
-    onCleared?.();
-  }
-
   async function downloadEngine() {
     if (engineDownloading) return;
     setEngineDownloading(true);
@@ -524,7 +511,7 @@ export default function VidtrimView({
 
   const actions = (
     <div
-      className={`${narrow ? "grid grid-cols-3 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${video || loading ? "" : "pointer-events-none opacity-0"}`}
+      className={`${narrow ? "grid grid-cols-2 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${video || loading ? "" : "pointer-events-none opacity-0"}`}
       aria-hidden={!video && !loading}
     >
       <RailButton
@@ -545,11 +532,8 @@ export default function VidtrimView({
       >
         {working === "copy" ? "正在导出…" : copied ? "已复制片段" : "复制到剪贴板"}
       </RailButton>
-      <RailButton onClick={clear} disabled={!video && !loading} icon={<RefreshCw size={15} />}>
-        换个文件
-      </RailButton>
       {err && (
-        <div className="col-span-3 text-body" style={{ color: "var(--fail)" }}>
+        <div className="col-span-2 text-body" style={{ color: "var(--fail)" }}>
           {err}
         </div>
       )}
@@ -654,7 +638,7 @@ export default function VidtrimView({
   );
 
   return (
-    <PageLayout title={module.title}>
+    <PageLayout title={module.title} actions={headerAction}>
       <div ref={rootRef} className="flex items-start gap-[40px]">
         <div className="min-w-0 flex-1">
           {narrow && <div className="mb-[16px]">{actions}</div>}

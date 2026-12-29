@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, Copy, Loader2, X } from "lucide-react";
+import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, Copy, Layers, Loader2, Scissors, X } from "lucide-react";
+import { navigateTo } from "../../lib/navigate";
+import { setPendingImage, setPendingVideo } from "../../lib/pendingVideo";
 import type { Local, MediaItem, Post } from "./types";
 
 const src = (p?: string | null) => (p ? (/^https?:/.test(p) ? p : convertFileSrc(p, "xcache")) : undefined);
@@ -238,8 +240,8 @@ function ActionButton({
   children,
 }: {
   label: string;
-  kind: "copy" | "save";
-  act: { kind: "copy" | "save"; state: "busy" | "ok" | "err" } | null;
+  kind: "copy" | "save" | "media";
+  act: { kind: "copy" | "save" | "media"; state: "busy" | "ok" | "err" } | null;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -303,13 +305,42 @@ export default function Lightbox({
     return () => cancelAnimationFrame(r);
   }, []);
   const shown = entered && !closing;
-  const [act, setAct] = useState<{ kind: "copy" | "save"; state: "busy" | "ok" | "err"; index: number } | null>(null);
+  const localRef = useRef(local);
+  localRef.current = local;
+  const [act, setAct] = useState<{ kind: "copy" | "save" | "media"; state: "busy" | "ok" | "err"; index: number } | null>(null);
   const runAction = async (kind: "copy" | "save") => {
     if (act?.state === "busy") return;
     const i = index;
     setAct({ kind, state: "busy", index: i });
     const ok = await onAction(kind, i);
     setAct({ kind, state: ok ? "ok" : "err", index: i });
+  };
+  const sendToMedia = async () => {
+    if (act?.state === "busy") return;
+    const i = index;
+    const item = post.media[i];
+    const pickPath = (loc: Local | null) =>
+      item.kind === "video"
+        ? (loc?.files[i]?.path ?? loc?.previews[i] ?? null)
+        : (loc?.files[i]?.path ?? loc?.thumbs[i] ?? null);
+    let path = pickPath(localRef.current);
+    if (!path) {
+      setAct({ kind: "media", state: "busy", index: i });
+      const ok = await onAction("save", i);
+      if (ok) {
+        await new Promise((r) => setTimeout(r, 120));
+        path = pickPath(localRef.current);
+      }
+    }
+    if (!path) {
+      setAct({ kind: "media", state: "err", index: i });
+      return;
+    }
+    const label = post.author || post.name || post.id;
+    if (item.kind === "video") setPendingVideo(path, label);
+    else setPendingImage(path, label);
+    onClose();
+    navigateTo("image");
   };
   // 结果标记亮 1.6 秒后淡回原图标
   useEffect(() => {
@@ -418,8 +449,16 @@ export default function Lightbox({
         <ChevronRight size={22} />
       </button>
 
-      {/* 当前这一张的复制 / 保存：放在窗口右上角，和红绿灯同一高度，不随图片形状变化 */}
+      {/* 当前这一张的 媒体工具 / 复制 / 保存：放在窗口右上角，和红绿灯同一高度，不随图片形状变化 */}
       <div className="absolute right-[20px] top-[10px] flex gap-[8px] transition-opacity duration-fast ease-standard" style={fade(shown)}>
+        <ActionButton
+          label={m.kind === "video" ? "在媒体工具中剪辑" : "在媒体工具中处理"}
+          kind="media"
+          act={act?.index === index ? act : null}
+          onClick={() => void sendToMedia()}
+        >
+          {m.kind === "video" ? <Scissors size={16} /> : <Layers size={16} />}
+        </ActionButton>
         <ActionButton label="复制这一张" kind="copy" act={act?.index === index ? act : null} onClick={() => void runAction("copy")}>
           <Copy size={16} />
         </ActionButton>

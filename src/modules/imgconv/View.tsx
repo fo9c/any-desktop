@@ -3,7 +3,7 @@
 // 全走系统 ImageIO（WebP 用已打包的 libwebp），不联网。默认去掉拍摄信息（含定位），发图更放心。
 import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowDownToLine, Check, Copy, FolderOpen, ImageDown, Image as ImageIcon, Loader2, MapPinOff, RefreshCw } from "lucide-react";
+import { ArrowDownToLine, Check, Copy, FolderOpen, ImageDown, Image as ImageIcon, Loader2, MapPinOff } from "lucide-react";
 import type { ModuleDef } from "../../core/types";
 import { PageLayout } from "../../ui";
 import { formatBytes } from "../../services";
@@ -50,7 +50,15 @@ let lastOpts: Opts = { format: "jpg", quality: "75", side: "0", meta: "strip" };
 
 const FMT_LABEL: Record<Fmt, string> = { jpg: "JPG", png: "PNG", webp: "WebP", heic: "HEIC", avif: "AVIF" };
 
-export default function ImgconvView({ module, bar, onCleared }: { module: ModuleDef; bar?: React.ReactNode; onCleared?: () => void }) {
+export default function ImgconvView({
+  module,
+  bar,
+  headerAction,
+}: {
+  module: ModuleDef;
+  bar?: React.ReactNode;
+  headerAction?: React.ReactNode;
+}) {
   const [res, setRes] = useState<ConvOut | null>(last);
   const [opts, setOpts] = useState<Opts>(lastOpts);
   const [busy, setBusy] = useState(false);
@@ -124,7 +132,6 @@ export default function ImgconvView({ module, bar, onCleared }: { module: Module
     setErr("");
     setSaved(null);
     void invoke("imgtool_clear", { tool: "imgconv" }).catch(() => {});
-    onCleared?.();
   }
 
   async function save() {
@@ -158,7 +165,7 @@ export default function ImgconvView({ module, bar, onCleared }: { module: Module
   const actions = (
     // 还没有图时操作按钮不露面（位置照留，结果出来淡入，不挤动布局）
     <div
-      className={`${narrow ? "grid grid-cols-3 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${res || busy ? "" : "pointer-events-none opacity-0"}`}
+      className={`${narrow ? "grid grid-cols-2 gap-[8px]" : "flex flex-col gap-[8px]"} transition-opacity duration-200 ${res || busy ? "" : "pointer-events-none opacity-0"}`}
       aria-hidden={!res && !busy}
     >
       <RailButton
@@ -179,11 +186,8 @@ export default function ImgconvView({ module, bar, onCleared }: { module: Module
       >
         {copied ? "已复制" : "复制到剪贴板"}
       </RailButton>
-      <RailButton onClick={clear} disabled={!res && !busy} icon={<RefreshCw size={15} />}>
-        换个文件
-      </RailButton>
       {err && (
-        <div className="col-span-3 text-body" style={{ color: "var(--fail)" }}>
+        <div className="col-span-2 text-body" style={{ color: "var(--fail)" }}>
           {err}
         </div>
       )}
@@ -269,7 +273,7 @@ export default function ImgconvView({ module, bar, onCleared }: { module: Module
   );
 
   return (
-    <PageLayout title={module.title}>
+    <PageLayout title={module.title} actions={headerAction}>
       <div ref={rootRef} className="flex items-start gap-[40px]">
         <div className="min-w-0 flex-1">
           {narrow && bar && <div className="mb-[12px]">{bar}</div>}
