@@ -20,6 +20,7 @@
 }
 
 .set-tabs {
+  position: relative;
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
@@ -30,8 +31,30 @@
   box-shadow: inset 0 0 0 0.5px var(--line);
 }
 
+.set-tab-indicator {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--line);
+  opacity: 0;
+  will-change: transform, width;
+  backface-visibility: hidden;
+}
+@media (prefers-color-scheme: dark) {
+  .set-tab-indicator {
+    background: #36363a;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  }
+}
+
 .set-tab {
   position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -42,21 +65,24 @@
   font-weight: 500;
   white-space: nowrap;
   color: var(--text-2);
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  transition: color 150ms var(--ease);
 }
 .set-tab:hover {
   color: var(--text);
 }
 .set-tab.on {
-  background: var(--bg);
   color: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--line);
 }
-@media (prefers-color-scheme: dark) {
-  .set-tab.on {
-    background: #36363a;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-  }
+
+.set-pane-stage {
+  overflow-x: clip;
+}
+
+.set-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  will-change: transform, opacity;
 }
 
 .set-tab-dot {

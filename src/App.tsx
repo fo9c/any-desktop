@@ -42,10 +42,9 @@ function PageSlot({
   const inertProps = active ? {} : ({ inert: "" } as Record<string, string>);
 
   return (
-    // 像系统设置那样瞬切：新旧页面在同一帧交换，不淡入淡出，不出现空白帧（用户 2026-11-16 定）
     <div
       ref={elRef}
-      className="content-scroll absolute inset-0 overflow-y-auto overflow-x-hidden"
+      className={`content-scroll absolute inset-0 overflow-y-auto overflow-x-hidden ${active ? "any-page-active" : ""}`}
       // 只许纵向滚动：overflow-x hidden 挡住触控板横滑；万一被 scrollIntoView 等带偏也立刻归位
       onScroll={(e) => {
         if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;

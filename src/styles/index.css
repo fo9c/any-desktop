@@ -253,13 +253,39 @@ input::placeholder {
 .sb-nav-row.on {
   color: var(--accent);
 }
-.sb-nav-pill {
+/* 120fps 纯 GPU 合成层选中胶囊：独立于按钮 DOM，仅做 translate3d 位移，彻底告别重排掉帧 */
+.sb-nav-indicator {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
   border-radius: 10px;
   background: var(--glass-pill-bg);
   box-shadow: var(--glass-pill-shadow);
-  z-index: 0;
+  opacity: 0;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+/* 主内容区切页微过渡：保留 6 页常驻状态与滚动位置，给切换补上一瞬丝滑衔接 */
+@keyframes any-page-enter {
+  from {
+    opacity: 0.78;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.any-page-active {
+  animation: any-page-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .any-page-active {
+    animation: none;
+  }
 }
 
 /* 侧栏左下角：自动更新提醒卡片与下载进度条 */

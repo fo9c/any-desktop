@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Download, RotateCw, Search, Settings, X, type LucideIcon } from "lucide-react";
 import { isWindows } from "../lib/platform";
@@ -26,7 +26,7 @@ function NavRow({
   status,
   badgeCount,
   dotColor,
-  reduced,
+  btnRef,
   onSelect,
 }: {
   id: PageId;
@@ -36,23 +36,17 @@ function NavRow({
   status?: Status;
   badgeCount?: number;
   dotColor?: string;
-  reduced: boolean;
+  btnRef: (el: HTMLButtonElement | null) => void;
   onSelect: (id: PageId) => void;
 }) {
   return (
     <button
+      ref={btnRef}
       type="button"
       onClick={() => onSelect(id)}
       className={`sb-nav-row ${highlighted ? "on" : ""}`}
     >
-      {highlighted && (
-        <motion.span
-          layoutId="sidebar-liquid-pill"
-          className="sb-nav-pill"
-          transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 36, mass: 0.7 }}
-        />
-      )}
-      <Icon size={16} className={`relative z-[1] shrink-0 ${highlighted ? "text-accent" : "text-text-2"}`} />
+      <Icon size={16} className={`relative z-[1] shrink-0 transition-colors duration-150 ${highlighted ? "text-accent" : "text-text-2"}`} />
       <span className={`relative z-[1] min-w-0 flex-1 truncate ${highlighted ? "font-medium" : ""}`}>{label}</span>
       {badgeCount && badgeCount > 0 ? (
         <span
@@ -115,6 +109,95 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
     if (id !== current) onSelect(id);
   };
 
+  // 搜索：按页面名和别名筛选侧栏；回车打开第一项
+  const [q, setQ] = useState("");
+  const query = q.trim().toLowerCase();
+  const hit = (id: string, title: string) => !query || title.toLowerCase().includes(query) || (ALIASES[id] ?? "").includes(query);
+  const firstHit = [home, ...groupOrder.flatMap((g) => modules.filter((m) => m.group === g && m.id !== HOME_ID))]
+    .filter((m): m is NonNullable<typeof m> => !!m)
+    .find((m) => hit(m.id, m.title));
+  const settingsHit = hit("settings", "设置");
+  const winMode = isWindows();
+
+  // 120fps 纯 GPU 合成层选中指示胶囊：彻底避开 layoutId 在 backdrop-filter + clip-path 下的重排掉帧
+  // 曲线采用 Expo-Out（中段极速启动，末端丝滑缓降落地），响应干脆不拖沓
+  const shellRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const hasPlacedRef = useRef(false);
+
+  const registerRow = useCallback(
+    (id: string) => (el: HTMLButtonElement | null) => {
+      if (el) rowRefs.current.set(id, el);
+      else rowRefs.current.delete(id);
+    },
+    [],
+  );
+
+  const positionPill = useCallback(
+    (animate: boolean) => {
+      const shell = shellRef.current;
+      const pill = pillRef.current;
+      const btn = rowRefs.current.get(current);
+      if (!shell || !pill) return;
+      if (!btn) {
+        pill.style.opacity = "0";
+        return;
+      }
+      const sRect = shell.getBoundingClientRect();
+      const bRect = btn.getBoundingClientRect();
+      if (bRect.width <= 0 || bRect.height <= 0) {
+        pill.style.opacity = "0";
+        return;
+      }
+      // 若滚动条把选中项滚出 nav 可视区，轻柔隐藏避免盖到搜索框或设置栏
+      const nav = navRef.current;
+      if (nav && nav.contains(btn)) {
+        const nRect = nav.getBoundingClientRect();
+        if (bRect.bottom < nRect.top + 4 || bRect.top > nRect.bottom - 4) {
+          pill.style.opacity = "0";
+          return;
+        }
+      }
+      const x = Math.round((bRect.left - sRect.left) * 2) / 2;
+      const y = Math.round((bRect.top - sRect.top) * 2) / 2;
+      const w = Math.round(bRect.width * 2) / 2;
+      const h = Math.round(bRect.height * 2) / 2;
+
+      const useAnim = animate && hasPlacedRef.current && !reduced;
+      pill.style.transition = useAnim
+        ? "transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease"
+        : "none";
+      pill.style.width = `${w}px`;
+      pill.style.height = `${h}px`;
+      pill.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      pill.style.opacity = "1";
+      hasPlacedRef.current = true;
+    },
+    [current, reduced],
+  );
+
+  // 切换页面：触发 220ms Expo-Out 丝滑滑动；仅搜索/更新卡片变化时瞬时贴合不漂移
+  const prevCurrentRef = useRef(current);
+  useLayoutEffect(() => {
+    const pageChanged = prevCurrentRef.current !== current;
+    prevCurrentRef.current = current;
+    positionPill(pageChanged);
+  }, [current, query, showReadyCard, showDownloadingCard, modules.length, positionPill]);
+
+  useEffect(() => {
+    const syncInstant = () => positionPill(false);
+    const nav = navRef.current;
+    nav?.addEventListener("scroll", syncInstant, { passive: true });
+    const ro = new ResizeObserver(syncInstant);
+    if (shellRef.current) ro.observe(shellRef.current);
+    return () => {
+      nav?.removeEventListener("scroll", syncInstant);
+      ro.disconnect();
+    };
+  }, [positionPill]);
+
   // 指针在液体玻璃表面滑过时，柔化追踪一束微弱的玻璃表面反射高光（零重渲染，仅改 CSS 变量）
   const sheenRef = useRef<HTMLDivElement>(null);
   const onGlassMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -128,18 +211,8 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
     if (sheenRef.current) sheenRef.current.style.opacity = "0";
   };
 
-  // 搜索：按页面名和别名筛选侧栏；回车打开第一项
-  const [q, setQ] = useState("");
-  const query = q.trim().toLowerCase();
-  const hit = (id: string, title: string) => !query || title.toLowerCase().includes(query) || (ALIASES[id] ?? "").includes(query);
-  const firstHit = [home, ...groupOrder.flatMap((g) => modules.filter((m) => m.group === g && m.id !== HOME_ID))]
-    .filter((m): m is NonNullable<typeof m> => !!m)
-    .find((m) => hit(m.id, m.title));
-  const settingsHit = hit("settings", "设置");
-  const winMode = isWindows();
-
   const innerContent = (
-    <>
+    <div ref={shellRef} className="relative flex h-full w-full flex-col">
       {/* 液体玻璃曲面顶部高光 + 底部漫反射 + 指针随动微光 */}
       <div
         aria-hidden
@@ -160,9 +233,12 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
         }}
       />
 
+      {/* 单个纯 GPU 合成层悬浮选中胶囊（120fps 零卡顿，Expo-Out 快中慢尾） */}
+      <span ref={pillRef} aria-hidden className="sb-nav-indicator" />
+
       {/* 顶栏拖动区：macOS 留给原生红绿灯，Windows 显示极简品牌名避免左上角空洞 */}
       {winMode ? (
-        <div data-tauri-drag-region className="relative z-[1] flex h-[46px] shrink-0 items-center gap-2 px-4">
+        <div data-tauri-drag-region className="relative z-[2] flex h-[46px] shrink-0 items-center gap-2 px-4">
           <span
             data-tauri-drag-region
             className="h-[7px] w-[7px] rounded-full"
@@ -177,10 +253,10 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
           </span>
         </div>
       ) : (
-        <div data-tauri-drag-region className="relative z-[1] h-[50px] shrink-0" />
+        <div data-tauri-drag-region className="relative z-[2] h-[50px] shrink-0" />
       )}
 
-      <div className="relative z-[1] px-[12px]">
+      <div className="relative z-[2] px-[12px]">
         <label className="sb-glass-search flex h-[30px] items-center gap-[7px] rounded-full px-[10px]">
           <Search size={13} className="shrink-0 text-text-3" />
           <input
@@ -213,14 +289,14 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
         </label>
       </div>
 
-      <nav className="relative z-[1] mt-[12px] flex-1 overflow-y-auto px-[12px]">
+      <nav ref={navRef} className="relative z-[2] mt-[12px] flex-1 overflow-y-auto px-[12px]">
         {home && hit(home.id, home.title) && (
           <NavRow
             id={home.id}
             label={home.title}
             icon={iconByName(home.icon)}
             highlighted={current === home.id}
-            reduced={reduced}
+            btnRef={registerRow(home.id)}
             onSelect={selectPage}
           />
         )}
@@ -241,7 +317,7 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
                     status={statuses[m.id]?.status}
                     badgeCount={m.id === "lan" ? lanInd.pendingPairs : undefined}
                     dotColor={m.id === "lan" && lanInd.pendingPairs === 0 && lanInd.onlineTrusted > 0 ? "var(--ok)" : undefined}
-                    reduced={reduced}
+                    btnRef={registerRow(m.id)}
                     onSelect={selectPage}
                   />
                 ))}
@@ -252,7 +328,7 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
         {query && !firstHit && !settingsHit && <div className="mt-[16px] px-[10px] text-body text-text-3">没有匹配的页面</div>}
       </nav>
 
-      <div className={`relative z-[1] shrink-0 px-[12px] pb-[12px] pt-[8px] transition-opacity duration-fast ${settingsHit ? "" : "pointer-events-none opacity-30"}`}>
+      <div className={`relative z-[2] shrink-0 px-[12px] pb-[12px] pt-[8px] transition-opacity duration-fast ${settingsHit ? "" : "pointer-events-none opacity-30"}`}>
         <AnimatePresence initial={false}>
           {showReadyCard && (
             <motion.div
@@ -350,11 +426,11 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
           icon={Settings}
           highlighted={current === "settings"}
           dotColor={settingsDotColor}
-          reduced={reduced}
+          btnRef={registerRow("settings")}
           onSelect={selectPage}
         />
       </div>
-    </>
+    </div>
   );
 
   // Windows WebView2 下避开 filter:drop-shadow + SVG clip-path 叠层，保持锐利字体与同款悬浮液体玻璃外观

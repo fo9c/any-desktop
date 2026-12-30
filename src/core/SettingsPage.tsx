@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
 import { confirm, message, open as openDialog, save } from "@tauri-apps/plugin-dialog";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Archive,
   ArrowLeftRight,
@@ -52,8 +53,35 @@ import "./settings.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
 
+const TAB_ORDER: SettingsTabId[] = ["general", "services", "sync", "storage"];
+
+const paneVariants = {
+  enter: (dir: number) => ({
+    opacity: 0,
+    x: dir * 14,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    transition: {
+      duration: 0.22,
+      ease: [0.16, 1, 0.3, 1] as const,
+    },
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    x: dir * -10,
+    transition: {
+      duration: 0.1,
+      ease: [0.4, 0, 1, 1] as const,
+    },
+  }),
+};
+
 export default function SettingsPage() {
+  const reduced = !!useReducedMotion();
   const [tab, setTab] = useState<SettingsTabId>(() => takePendingSettingsTab() ?? "general");
+  const [dir, setDir] = useState<1 | -1>(1);
   const [notice, setNotice] = useState<ToastMsg | null>(null);
   const updater = useUpdater();
   const updateDot: "ok" | "accent" | undefined =
@@ -63,11 +91,57 @@ export default function SettingsPage() {
         ? "accent"
         : undefined;
 
+  const switchTab = useCallback((next: SettingsTabId) => {
+    setTab((prev) => {
+      if (prev === next) return prev;
+      setDir(TAB_ORDER.indexOf(next) >= TAB_ORDER.indexOf(prev) ? 1 : -1);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     const pending = takePendingSettingsTab();
-    if (pending) setTab(pending);
-    return onSettingsTabRequest((t) => setTab(t));
-  }, []);
+    if (pending) switchTab(pending);
+    return onSettingsTabRequest((t) => switchTab(t));
+  }, [switchTab]);
+
+  // 顶部 Tab 栏 120fps GPU 滑动胶囊（与侧边栏同款 Expo-Out 快中慢尾曲线）
+  const tabsBarRef = useRef<HTMLDivElement>(null);
+  const tabPillRef = useRef<HTMLSpanElement>(null);
+  const tabBtnRefs = useRef(new Map<SettingsTabId, HTMLButtonElement>());
+  const tabInitRef = useRef(false);
+
+  const syncTabPill = useCallback(
+    (animate: boolean) => {
+      const bar = tabsBarRef.current;
+      const pill = tabPillRef.current;
+      const btn = tabBtnRefs.current.get(tab);
+      if (!bar || !pill || !btn) return;
+      const left = btn.offsetLeft;
+      const width = btn.offsetWidth;
+      const useAnim = animate && tabInitRef.current && !reduced;
+      pill.style.transition = useAnim
+        ? "transform 220ms cubic-bezier(0.16, 1, 0.3, 1), width 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease"
+        : "none";
+      pill.style.width = `${width}px`;
+      pill.style.transform = `translate3d(${left}px, 0, 0)`;
+      pill.style.opacity = "1";
+      tabInitRef.current = true;
+    },
+    [tab, reduced],
+  );
+
+  useLayoutEffect(() => {
+    syncTabPill(true);
+  }, [syncTabPill]);
+
+  useEffect(() => {
+    const onResize = () => syncTabPill(false);
+    document.fonts?.ready.then(onResize);
+    const ro = new ResizeObserver(onResize);
+    if (tabsBarRef.current) ro.observe(tabsBarRef.current);
+    return () => ro.disconnect();
+  }, [syncTabPill]);
 
   const flash = (kind: ToastMsg["kind"], text: string) => setNotice({ kind, text });
 
@@ -83,16 +157,21 @@ export default function SettingsPage() {
       <div className="set-shell">
         <div className="set-header">
           <PageTitle>设置</PageTitle>
-          <div className="set-tabs" role="tablist">
+          <div ref={tabsBarRef} className="set-tabs" role="tablist">
+            <span ref={tabPillRef} aria-hidden className="set-tab-indicator" />
             {tabs.map((t) => {
               const Icon = t.icon;
               return (
                 <button
                   key={t.id}
+                  ref={(el) => {
+                    if (el) tabBtnRefs.current.set(t.id, el);
+                    else tabBtnRefs.current.delete(t.id);
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={tab === t.id}
-                  onClick={() => setTab(t.id)}
+                  onClick={() => switchTab(t.id)}
                   className={`set-tab ${tab === t.id ? "on" : ""}`}
                 >
                   <Icon size={13} />
@@ -104,10 +183,24 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {tab === "general" && <GeneralTab onFlash={flash} />}
-        {tab === "services" && <AccountsSection hideHeading />}
-        {tab === "sync" && <SyncTab onFlash={flash} />}
-        {tab === "storage" && <StorageTab onFlash={flash} />}
+        <div className="set-pane-stage">
+          <AnimatePresence mode="wait" initial={false} custom={dir}>
+            <motion.div
+              key={tab}
+              custom={dir}
+              variants={reduced ? undefined : paneVariants}
+              initial={reduced ? { opacity: 0 } : "enter"}
+              animate={reduced ? { opacity: 1, transition: { duration: 0.1 } } : "center"}
+              exit={reduced ? { opacity: 0, transition: { duration: 0.08 } } : "exit"}
+              className="set-pane"
+            >
+              {tab === "general" && <GeneralTab onFlash={flash} />}
+              {tab === "services" && <AccountsSection hideHeading />}
+              {tab === "sync" && <SyncTab onFlash={flash} />}
+              {tab === "storage" && <StorageTab onFlash={flash} />}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
 
       <LanToast notice={notice} onClose={() => setNotice(null)} />
