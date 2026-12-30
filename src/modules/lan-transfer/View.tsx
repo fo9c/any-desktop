@@ -1,16 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowUp,
   Check,
   ClipboardPaste,
   Copy,
+  Download,
+  ExternalLink,
   File as FileIcon,
   FolderOpen,
+  Globe,
   Laptop,
   Monitor,
   Paperclip,
@@ -28,6 +31,8 @@ import { Button, PageTitle } from "../../ui";
 import { usePageActive } from "../../lib/pageActive";
 import { isWindows } from "../../lib/platform";
 import { navigateTo } from "../../lib/navigate";
+import { setPendingLink } from "../../lib/pendingLink";
+import { isCollectable } from "../collector/links";
 import { formatBytes } from "../../services";
 import type { ModuleDef } from "../../core/types";
 import {
@@ -45,6 +50,63 @@ import "../lan/lan.css";
 
 const osLabel = (os: string) => (os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux");
 const PASTE_KEY = !isWindows() && /Mac/i.test(navigator.platform) ? "⌘V" : "Ctrl+V";
+
+type TextSeg =
+  | { kind: "text"; value: string }
+  | { kind: "url"; value: string; host: string };
+
+const URL_RE = /https?:\/\/[^\s<>"'，。！？；：、（）【】《》]+/g;
+
+function trimUrlTrailing(raw: string): { url: string; tail: string } {
+  let url = raw;
+  let tail = "";
+  while (url.length > 0) {
+    const ch = url[url.length - 1];
+    if (ch === ")" && (url.match(/\(/g)?.length ?? 0) >= (url.match(/\)/g)?.length ?? 0)) {
+      break;
+    }
+    if (/[.,!?;:)\]}'"`~]/.test(ch)) {
+      tail = ch + tail;
+      url = url.slice(0, -1);
+    } else {
+      break;
+    }
+  }
+  return { url, tail };
+}
+
+function parseMessageLinks(text: string): { segs: TextSeg[]; urls: string[]; isPureUrl: boolean } {
+  const segs: TextSeg[] = [];
+  const urls: string[] = [];
+  let last = 0;
+  URL_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = URL_RE.exec(text)) !== null) {
+    if (m.index > last) {
+      segs.push({ kind: "text", value: text.slice(last, m.index) });
+    }
+    const { url, tail } = trimUrlTrailing(m[0]);
+    let host = "";
+    try {
+      host = new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      host = "";
+    }
+    if (host) {
+      segs.push({ kind: "url", value: url, host });
+      urls.push(url);
+      if (tail) segs.push({ kind: "text", value: tail });
+    } else {
+      segs.push({ kind: "text", value: m[0] });
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) {
+    segs.push({ kind: "text", value: text.slice(last) });
+  }
+  const isPureUrl = urls.length === 1 && text.trim() === urls[0];
+  return { segs, urls, isPureUrl };
+}
 
 function formatSpeed(bps?: number | null): string {
   if (!bps || bps <= 0) return "";
@@ -82,9 +144,11 @@ function formatTime(ts: number): string {
 /** 数据传输：基于底层「设备互联」的专注高速互传工作台（文本、图片预览/点击复制、多文件拖拽）。 */
 export default function LanTransferView({ module }: { module: ModuleDef }) {
   const pageActive = usePageActive();
+  const reduced = !!useReducedMotion();
   const { state, setState, refresh } = useLanState();
   const [selectedId, setSelectedId] = useSelectedPeerId();
   const [text, setText] = useState("");
+  const [sendSeq, setSendSeq] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [qrCollapsed, setQrCollapsed] = useState(false);
   const [mobileOverride, setMobileOverride] = useState<MobileSessionView | null>(null);
@@ -96,6 +160,9 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
   const feedEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const seenReadyRef = useRef(false);
+  const lastPeerRef = useRef<string | null>(selectedId);
 
   const peers = state?.peers ?? [];
   const mobile: MobileSessionView | null = mobileOverride ?? state?.mobile ?? null;
@@ -237,8 +304,27 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
     return [...filtered].sort((a, b) => a.ts - b.ts);
   }, [state?.transfers, selectedId]);
 
+  // 区分历史消息与本次新发/新收的消息：只有新消息执行弹簧上弹，切设备或初次加载不乱跳
+  if (lastPeerRef.current !== selectedId) {
+    lastPeerRef.current = selectedId;
+    seenIdsRef.current = new Set(streamItems.map((x) => x.id));
+    seenReadyRef.current = true;
+  } else if (!seenReadyRef.current && state) {
+    seenIdsRef.current = new Set(streamItems.map((x) => x.id));
+    seenReadyRef.current = true;
+  }
+  const freshIds = new Set<string>();
+  for (const it of streamItems) {
+    if (!seenIdsRef.current.has(it.id)) {
+      freshIds.add(it.id);
+    }
+  }
   useEffect(() => {
+    if (freshIds.size > 0) {
+      for (const id of freshIds) seenIdsRef.current.add(id);
+    }
     feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streamItems.length]);
 
   useEffect(() => {
@@ -306,11 +392,26 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
     }
   }
 
+  async function openExternalUrl(url: string) {
+    try {
+      await invoke("ask_open_url", { url });
+    } catch (err) {
+      flash("err", `无法打开链接：${err}`);
+    }
+  }
+
+  function collectUrl(url: string) {
+    setPendingLink(url);
+    navigateTo("collector");
+  }
+
   async function sendTextNow() {
     if (!selectedId || !text.trim()) return;
     const payload = text;
     setText("");
+    setSendSeq((s) => s + 1);
     setNotice(null);
+    inputRef.current?.focus();
     try {
       await lanApi.sendText(selectedId, payload);
     } catch (err) {
@@ -688,8 +789,12 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
                         key={item.id}
                         item={item}
                         queuePos={queuePos}
+                        isNew={freshIds.has(item.id)}
+                        reduced={reduced}
                         copied={copiedKey === item.id}
                         onCopy={() => item.text && void copyRaw(item.id, item.text)}
+                        onOpenUrl={(url) => void openExternalUrl(url)}
+                        onCollectUrl={collectUrl}
                         onCopyImage={() =>
                           void lanApi
                             .copyFile(item.id)
@@ -757,15 +862,24 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
               >
                 <ClipboardPaste size={16} />
               </button>
-              <button
+              <motion.button
                 type="button"
                 title="发送"
                 disabled={!targetReady || !text.trim() || busy}
+                whileTap={reduced ? undefined : { scale: 0.86 }}
                 onClick={() => void sendTextNow()}
                 className="lan-send-btn"
               >
-                <ArrowUp size={15} strokeWidth={2.3} />
-              </button>
+                <motion.span
+                  key={sendSeq}
+                  initial={sendSeq > 0 && !reduced ? { y: 4, opacity: 0.4 } : false}
+                  animate={{ y: 0, opacity: 1 }}
+                  transition={{ type: "spring", stiffness: 520, damping: 24 }}
+                  className="flex items-center justify-center"
+                >
+                  <ArrowUp size={15} strokeWidth={2.3} />
+                </motion.span>
+              </motion.button>
             </div>
           </div>
 
@@ -804,8 +918,12 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
 function TransferBubble({
   item,
   queuePos,
+  isNew,
+  reduced,
   copied,
   onCopy,
+  onOpenUrl,
+  onCollectUrl,
   onCopyImage,
   onPreview,
   onOpen,
@@ -816,8 +934,12 @@ function TransferBubble({
 }: {
   item: TransferView;
   queuePos?: number;
+  isNew: boolean;
+  reduced: boolean;
   copied: boolean;
   onCopy: () => void;
+  onOpenUrl: (url: string) => void;
+  onCollectUrl: (url: string) => void;
   onCopyImage: () => void;
   onPreview: () => void;
   onOpen: () => void;
@@ -829,12 +951,77 @@ function TransferBubble({
   const mine = item.direction === "send";
   const pct =
     item.size > 0 ? Math.min(100, Math.round((item.transferred / item.size) * 100)) : item.status === "done" ? 100 : 0;
+  const rawText = item.kind === "text" ? (item.text ?? item.name) : "";
+  const parsed = useMemo(() => (item.kind === "text" ? parseMessageLinks(rawText) : null), [item.kind, rawText]);
+  const firstUrl = parsed?.urls[0] ?? null;
+  const collectable = firstUrl ? isCollectable(firstUrl) : false;
 
   return (
-    <div className={`lan-row ${mine ? "mine" : ""}`}>
+    <motion.div
+      layout={reduced ? undefined : "position"}
+      initial={
+        isNew
+          ? reduced
+            ? { opacity: 0 }
+            : mine
+              ? { opacity: 0, y: 28, scale: 0.86 }
+              : { opacity: 0, y: 18, scale: 0.92 }
+          : false
+      }
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={
+        reduced
+          ? { duration: 0.1 }
+          : {
+              type: "spring",
+              stiffness: mine ? 460 : 420,
+              damping: mine ? 27 : 30,
+              mass: mine ? 0.72 : 0.78,
+            }
+      }
+      style={{ transformOrigin: mine ? "bottom right" : "bottom left" }}
+      className={`lan-row ${mine ? "mine" : ""}`}
+    >
       {item.kind === "text" ? (
         <div className="lan-bubble">
-          <div>{item.text ?? item.name}</div>
+          {parsed?.isPureUrl && firstUrl ? (
+            <button
+              type="button"
+              className="lan-link-card"
+              title={`在默认浏览器中打开 ${firstUrl}`}
+              onClick={() => onOpenUrl(firstUrl)}
+            >
+              <span className="lan-link-card-head">
+                <Globe size={13} className="shrink-0" />
+                <span className="lan-link-card-host">
+                  {parsed.segs.find((s) => s.kind === "url")?.kind === "url"
+                    ? (parsed.segs.find((s) => s.kind === "url") as { kind: "url"; value: string; host: string }).host
+                    : firstUrl}
+                </span>
+                <ExternalLink size={12} className="lan-link-card-arrow shrink-0" />
+              </span>
+              <span className="lan-link-card-url">{firstUrl}</span>
+            </button>
+          ) : (
+            <div>
+              {parsed?.segs.map((seg, i) =>
+                seg.kind === "url" ? (
+                  <button
+                    key={i}
+                    type="button"
+                    className="lan-inline-link"
+                    title={`在默认浏览器中打开 ${seg.value}`}
+                    onClick={() => onOpenUrl(seg.value)}
+                  >
+                    <span>{seg.value}</span>
+                    <ExternalLink size={11} className="lan-inline-link-ico" />
+                  </button>
+                ) : (
+                  <span key={i}>{seg.value}</span>
+                ),
+              )}
+            </div>
+          )}
           {item.direction === "receive" && item.status === "pending" && (
             <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
               <button type="button" onClick={() => onRespond(true)} className="lan-mini-btn primary">
@@ -976,6 +1163,18 @@ function TransferBubble({
             </button>
           </>
         )}
+        {firstUrl && (
+          <button type="button" onClick={() => onOpenUrl(firstUrl)} className="lan-copy-btn">
+            <ExternalLink size={11} />
+            <span>打开网页</span>
+          </button>
+        )}
+        {firstUrl && collectable && (
+          <button type="button" onClick={() => onCollectUrl(firstUrl)} className="lan-copy-btn">
+            <Download size={11} />
+            <span>去采集</span>
+          </button>
+        )}
         {item.kind === "text" && item.text && (
           <button type="button" onClick={onCopy} className={`lan-copy-btn ${copied ? "done" : ""}`}>
             {copied ? <Check size={11} /> : <Copy size={11} />}
@@ -983,6 +1182,6 @@ function TransferBubble({
           </button>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }
