@@ -235,12 +235,12 @@ input::placeholder {
 .sb-nav-row {
   position: relative;
   display: flex;
-  height: 32px;
+  height: 34px;
   width: 100%;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   border-radius: 10px;
-  padding: 0 9px;
+  padding: 0 10px;
   text-align: left;
   font-size: var(--fs-body);
   line-height: var(--lh-body);

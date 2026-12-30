@@ -61,9 +61,9 @@ export default function Squircle({ radius, className = "", children, border = fa
               <stop offset="100%" style={{ stopColor: "var(--glass-rim-bottom)" }} />
             </linearGradient>
           </defs>
-          {/* 形状被 clip-path 裁切，描边只有内侧一半可见：rim 3px 可见 1.5px，被外轮廓盖住最外 0.5px，剩 1px */}
-          <path d={path} fill="none" stroke="url(#squircle-rim)" strokeWidth={3} />
-          <path d={path} fill="none" strokeWidth={1} style={{ stroke: "var(--glass-edge)" }} />
+          {/* 形状被 clip-path 裁切，描边只有内侧一半可见：rim 3.5px 露出清晰玻璃内倒角亮边，外轮廓 1px 露出 0.5px 锐利玻璃边界 */}
+          <path d={path} fill="none" stroke="url(#squircle-rim)" strokeWidth={3.5} />
+          <path d={path} fill="none" strokeWidth={1.2} style={{ stroke: "var(--glass-edge)" }} />
         </svg>
       )}
       {border && size && path && (

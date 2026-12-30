@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b0d14"/>
+      <stop offset="52%" stop-color="#111522"/>
+      <stop offset="100%" stop-color="#0d111c"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="0.22" cy="0.18" r="0.62">
+      <stop offset="0%" stop-color="#0a84ff" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#0a84ff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0a84ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowPurple" cx="0.82" cy="0.78" r="0.55">
+      <stop offset="0%" stop-color="#bf5af2" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#5ac8fa" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#5ac8fa" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="logoGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#309eff"/>
+      <stop offset="100%" stop-color="#0066e6"/>
+    </linearGradient>
+    <linearGradient id="winGlass" x1="560" y1="44" x2="1148" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222634" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#151822" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="sideGlass" x1="572" y1="56" x2="720" y2="364" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.11"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="pillGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0a84ff" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#5ac8fa" stop-opacity="0.14"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <filter id="softShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <!-- Base Canvas -->
+  <rect width="1200" height="420" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="420" rx="24" fill="url(#grid)"/>
+  <rect width="1200" height="420" rx="24" fill="url(#glowBlue)"/>
+  <rect width="1200" height="420" rx="24" fill="url(#glowPurple)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="418.5" rx="23.25" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1.5"/>
+
+  <!-- Left Brand Column -->
+  <g transform="translate(64, 66)">
+    <!-- Squircle Logo -->
+    <rect x="0" y="0" width="58" height="58" rx="15" fill="url(#logoGrad)"/>
+    <rect x="0.5" y="0.5" width="57" height="57" rx="14.5" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="29" y="39" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="31" font-weight="700" letter-spacing="-0.03em">a</text>
+
+    <!-- Open-Source Tag -->
+    <g transform="translate(74, 14)">
+      <rect x="0" y="0" width="194" height="28" rx="14" fill="url(#pillGlow)" stroke="#409cff" stroke-opacity="0.38"/>
+      <circle cx="15" cy="14" r="3.5" fill="#30d158"/>
+      <text x="27" y="18.5" fill="#b8dcff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="11.5" font-weight="600" letter-spacing="0.02em">AI-NATIVE DESKTOP SHELL</text>
+    </g>
+
+    <!-- Display Headline -->
+    <text x="0" y="114" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="52" font-weight="750" letter-spacing="-0.03em">Any</text>
+    <text x="108" y="112" fill="#8e97ad" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', sans-serif" font-size="22" font-weight="500">Desktop</text>
+
+    <!-- Subtitle -->
+    <text x="0" y="152" fill="#e5e9f2" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-size="18" font-weight="500">个人全能型 · 面向 Agent 协同自由开发的原生桌面工作台</text>
+    <text x="0" y="180" fill="#8e97ad" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="13.5" font-weight="400">Standardized Liquid Glass UI · Rust + Tauri 2 Core · Local-First &amp; Encrypted LAN Sync</text>
+
+    <!-- 3 Feature Pills -->
+    <g transform="translate(0, 212)" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif" font-size="12" font-weight="500">
+      <rect x="0" y="0" width="136" height="32" rx="10" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="68" y="20.5" text-anchor="middle" fill="#dce3f0">12MB 原生二进制</text>
+
+      <rect x="148" y="0" width="154" height="32" rx="10" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="225" y="20.5" text-anchor="middle" fill="#dce3f0">Agent 标准化设计协议</text>
+
+      <rect x="314" y="0" width="144" height="32" rx="10" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="386" y="20.5" text-anchor="middle" fill="#dce3f0">零云端 P2P 加密互联</text>
+    </g>
+
+    <!-- Bottom Tech Stack Strip -->
+    <text x="0" y="278" fill="#68728a" font-family="'SF Mono', Menlo, Consolas, monospace" font-size="11.5">Tauri 2  ·  Rust  ·  React 18  ·  TypeScript  ·  SQLite WAL  ·  X25519 + ChaCha20</text>
+  </g>
+
+  <!-- Right Floating Liquid Glass App Mockup -->
+  <g filter="url(#softShadow)">
+    <!-- Main App Window -->
+    <rect x="564" y="42" width="584" height="336" rx="20" fill="url(#winGlass)"/>
+    <rect x="564.75" y="42.75" width="582.5" height="334.5" rx="19.25" stroke="url(#rimGrad)" stroke-width="1.2"/>
+
+    <!-- Floating Liquid Glass Sidebar -->
+    <rect x="576" y="54" width="152" height="312" rx="15" fill="url(#sideGlass)"/>
+    <rect x="576.6" y="54.6" width="150.8" height="310.8" rx="14.4" stroke="url(#rimGrad)" stroke-width="1.2"/>
+
+    <!-- Traffic Lights -->
+    <circle cx="592" cy="70" r="4.5" fill="#ff5f57"/>
+    <circle cx="606" cy="70" r="4.5" fill="#febc2e"/>
+    <circle cx="620" cy="70" r="4.5" fill="#28c840"/>
+
+    <!-- Search Pill -->
+    <rect x="588" y="86" width="128" height="22" rx="11" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.08"/>
+    <text x="602" y="100.5" fill="#8b94a8" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5">搜索模块…</text>
+
+    <!-- Active Liquid Pill (Annie) -->
+    <rect x="588" y="118" width="128" height="26" rx="8" fill="#ffffff" fill-opacity="0.16" stroke="#ffffff" stroke-opacity="0.22"/>
+    <circle cx="601" cy="131" r="4.5" fill="#409cff"/>
+    <text x="613" y="134.5" fill="#ffffff" font-family="-apple-system, sans-serif" font-size="10.5" font-weight="600">Annie</text>
+
+    <!-- Nav Rows -->
+    <g font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" fill="#a2abc0">
+      <text x="596" y="160" fill="#636c82" font-size="8.5" font-weight="600">资产</text>
+      <circle cx="601" cy="174" r="3" fill="#8e97ad"/><text x="613" y="177.5">订阅管理</text>
+      <circle cx="601" cy="196" r="3" fill="#8e97ad"/><text x="613" y="199.5">账号保险箱</text>
+
+      <text x="596" y="222" fill="#636c82" font-size="8.5" font-weight="600">工具</text>
+      <circle cx="601" cy="236" r="3" fill="#8e97ad"/><text x="613" y="239.5">全平台采集</text>
+      <circle cx="601" cy="258" r="3" fill="#8e97ad"/><text x="613" y="261.5">媒体工作台</text>
+      <circle cx="601" cy="280" r="3" fill="#8e97ad"/><text x="613" y="283.5">实时汇率</text>
+
+      <text x="596" y="306" fill="#636c82" font-size="8.5" font-weight="600">设备</text>
+      <circle cx="601" cy="320" r="3" fill="#30d158"/><text x="613" y="323.5">局域网互联</text>
+      <circle cx="601" cy="342" r="3" fill="#409cff"/><text x="613" y="345.5">跨端快传</text>
+    </g>
+
+    <!-- Right Content Area Inside Window Mockup -->
+    <g transform="translate(748, 66)">
+      <!-- Top Title & Status -->
+      <text x="0" y="16" fill="#ffffff" font-family="-apple-system, 'SF Pro Display', 'PingFang SC', sans-serif" font-size="18" font-weight="700">Annie · AI Workspace</text>
+      <rect x="292" y="1" width="88" height="22" rx="11" fill="#30d158" fill-opacity="0.16" stroke="#30d158" stroke-opacity="0.35"/>
+      <circle cx="304" cy="12" r="3" fill="#30d158"/>
+      <text x="313" y="15.5" fill="#7be897" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" font-weight="600">双端已同步</text>
+
+      <!-- Annie Command Bar Card -->
+      <rect x="0" y="36" width="380" height="62" rx="14" fill="#ffffff" fill-opacity="0.06" stroke="#409cff" stroke-opacity="0.45"/>
+      <text x="16" y="59" fill="#9ea8be" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11.5">问任何事，自动调用本地 MCP 与工具链…</text>
+      <rect x="16" y="70" width="66" height="19" rx="9.5" fill="#0a84ff" fill-opacity="0.22"/>
+      <text x="49" y="83" text-anchor="middle" fill="#64b5ff" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" font-weight="600">联网搜索</text>
+      <rect x="88" y="70" width="54" height="19" rx="9.5" fill="#bf5af2" fill-opacity="0.22"/>
+      <text x="115" y="83" text-anchor="middle" fill="#dda0ff" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5" font-weight="600">MCP</text>
+      <circle cx="358" cy="79" r="10" fill="#0a84ff"/>
+      <path d="M358 83V75M354.5 78.5L358 75L361.5 78.5" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- Bento Grid: Subscriptions + Media Studio -->
+      <g transform="translate(0, 112)">
+        <!-- Left Card: Subscriptions Horizon -->
+        <rect x="0" y="0" width="184" height="106" rx="13" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.1"/>
+        <text x="14" y="22" fill="#8e97ad" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600">订阅支出</text>
+        <text x="14" y="47" fill="#ffffff" font-family="-apple-system, 'SF Pro Display', sans-serif" font-size="22" font-weight="700">¥248<tspan font-size="11" fill="#8e97ad">/月</tspan></text>
+        <!-- Apple Storage-style Pill Bar -->
+        <rect x="14" y="60" width="156" height="7" rx="3.5" fill="#ffffff" fill-opacity="0.08"/>
+        <rect x="14" y="60" width="74" height="7" rx="3.5" fill="#bf5af2"/>
+        <rect x="91" y="60" width="46" height="7" rx="3.5" fill="#0a84ff"/>
+        <rect x="140" y="60" width="30" height="7" rx="3.5" fill="#30d158"/>
+        <text x="14" y="88" fill="#8e97ad" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5">续费地平线 · 作废不计费</text>
+
+        <!-- Right Card: Media Studio -->
+        <rect x="196" y="0" width="184" height="106" rx="13" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.1"/>
+        <text x="210" y="22" fill="#8e97ad" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600">媒体工作台</text>
+        <!-- Mini Video Timeline -->
+        <rect x="210" y="34" width="156" height="36" rx="8" fill="#0a84ff" fill-opacity="0.12" stroke="#409cff" stroke-opacity="0.5"/>
+        <rect x="234" y="34" width="96" height="36" rx="5" fill="#0a84ff" fill-opacity="0.22" stroke="#409cff" stroke-width="1.5"/>
+        <line x1="276" y1="34" x2="276" y2="70" stroke="#ffffff" stroke-width="1.5"/>
+        <text x="210" y="88" fill="#8e97ad" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="9.5">AI 抠图 · OCR · 视频快剪</text>
+      </g>
+
+      <!-- Bottom Card: NetWatch Sparkline & LAN P2P -->
+      <g transform="translate(0, 232)">
+        <rect x="0" y="0" width="380" height="62" rx="13" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.1"/>
+        <text x="14" y="21" fill="#8e97ad" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="10" font-weight="600">网络监控 · 局域网 P2P</text>
+        <path d="M14 48 C 44 44, 62 34, 92 40 C 122 46, 150 28, 182 36 C 212 43, 240 31, 272 35 C 304 39, 336 30, 366 34" stroke="#409cff" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <path d="M14 52 C 50 50, 80 46, 120 48 C 160 50, 210 42, 260 45 C 308 48, 340 43, 366 44" stroke="#bf5af2" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-opacity="0.8"/>
+        <rect x="294" y="10" width="72" height="18" rx="9" fill="#0a84ff" fill-opacity="0.18"/>
+        <text x="330" y="22.5" text-anchor="middle" fill="#64b5ff" font-family="'SF Mono', monospace" font-size="9">X25519 E2E</text>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" fill="none">
+  <defs>
+    <linearGradient id="archBg" x1="0" y1="0" x2="1200" y2="580" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0c0f17"/>
+      <stop offset="100%" stop-color="#121725"/>
+    </linearGradient>
+    <linearGradient id="l1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0a84ff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#5ac8fa" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="l2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#bf5af2" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#0a84ff" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="l3" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ff9f0a" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ff375f" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="l4" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#30d158" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#30b0c7" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="580" rx="22" fill="url(#archBg)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="578.5" rx="21.25" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="36" y="42" fill="#ffffff" font-family="-apple-system, 'SF Pro Display', 'PingFang SC', sans-serif" font-size="18" font-weight="700">Any · Native System Architecture</text>
+  <text x="342" y="41" fill="#7d879e" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12.5">标准化设计系统 × Agent 声明式模块契约 × Rust 双端原生底座</text>
+  <rect x="1032" y="22" width="132" height="24" rx="12" fill="#0a84ff" fill-opacity="0.18" stroke="#409cff" stroke-opacity="0.4"/>
+  <text x="1098" y="37.5" text-anchor="middle" fill="#82c4ff" font-family="'SF Mono', monospace" font-size="10.5" font-weight="600">Tauri 2 + Rust</text>
+
+  <!-- LAYER 1: Presentation & Standardized UI Design System -->
+  <g transform="translate(36, 66)">
+    <rect width="1128" height="104" rx="16" fill="url(#l1)" stroke="#409cff" stroke-opacity="0.32"/>
+    <text x="20" y="26" fill="#6cb8ff" font-family="-apple-system, 'SF Pro Text', 'PingFang SC', sans-serif" font-size="12" font-weight="700" letter-spacing="0.03em">LAYER 1 · 标准化图形界面与液体玻璃外壳（React 18 + TypeScript + Design Tokens）</text>
+
+    <g transform="translate(20, 40)" font-family="-apple-system, 'PingFang SC', sans-serif">
+      <rect x="0" y="0" width="206" height="48" rx="10" fill="#121826" fill-opacity="0.86" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="14" y="21" fill="#ffffff" font-size="12" font-weight="600">Liquid Glass Shell</text>
+      <text x="14" y="37" fill="#8e98b0" font-size="10.5">Squircle · 悬浮侧栏 · 顶栏渐进模糊</text>
+
+      <rect x="220" y="0" width="206" height="48" rx="10" fill="#121826" fill-opacity="0.86" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="234" y="21" fill="#ffffff" font-size="12" font-weight="600">Design Token Contract</text>
+      <text x="234" y="37" fill="#8e98b0" font-size="10.5">tokens.css · Light/Dark 双模语义</text>
+
+      <rect x="440" y="0" width="206" height="48" rx="10" fill="#121826" fill-opacity="0.86" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="454" y="21" fill="#ffffff" font-size="12" font-weight="600">Declarative Registry</text>
+      <text x="454" y="37" fill="#8e98b0" font-size="10.5">manifest.ts · LRU 6 页常驻保活</text>
+
+      <rect x="660" y="0" width="206" height="48" rx="10" fill="#121826" fill-opacity="0.86" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="674" y="21" fill="#ffffff" font-size="12" font-weight="600">Native Tray Popover</text>
+      <text x="674" y="37" fill="#8e98b0" font-size="10.5">菜单栏 Bento 小组件 · 即开即用</text>
+
+      <rect x="880" y="0" width="208" height="48" rx="10" fill="#121826" fill-opacity="0.86" stroke="#409cff" stroke-opacity="0.45"/>
+      <text x="894" y="21" fill="#82c4ff" font-size="12" font-weight="600">Agent Spec Protocol</text>
+      <text x="894" y="37" fill="#8e98b0" font-size="10.5">AGENTS.md + DESIGN.md 约束</text>
+    </g>
+  </g>
+
+  <!-- Connector 1 -> 2 -->
+  <path d="M600 170 V188" stroke="#409cff" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3"/>
+
+  <!-- LAYER 2: Modular Capability Ecosystem -->
+  <g transform="translate(36, 190)">
+    <rect width="1128" height="106" rx="16" fill="url(#l2)" stroke="#bf5af2" stroke-opacity="0.32"/>
+    <text x="20" y="26" fill="#da9cff" font-family="-apple-system, 'SF Pro Text', 'PingFang SC', sans-serif" font-size="12" font-weight="700" letter-spacing="0.03em">LAYER 2 · 可插拔全能模块生态（src/modules/* — 独立目录、互不耦合、Agent 可自由扩展）</text>
+
+    <g transform="translate(20, 40)" font-family="-apple-system, 'PingFang SC', sans-serif">
+      <rect x="0" y="0" width="170" height="50" rx="10" fill="#151522" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="12" y="21" fill="#ffffff" font-size="11.5" font-weight="600">Annie AI 助手</text>
+      <text x="12" y="38" fill="#8e98b0" font-size="10">Agent Loop · MCP · 联网</text>
+
+      <rect x="183" y="0" width="170" height="50" rx="10" fill="#151522" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="195" y="21" fill="#ffffff" font-size="11.5" font-weight="600">资产 · 订阅 &amp; 账号</text>
+      <text x="195" y="38" fill="#8e98b0" font-size="10">续费地平线 · 作废 · 密码本</text>
+
+      <rect x="366" y="0" width="170" height="50" rx="10" fill="#151522" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="378" y="21" fill="#ffffff" font-size="11.5" font-weight="600">多平台采集器</text>
+      <text x="378" y="38" fill="#8e98b0" font-size="10">X · B 站 · 抖音 · YouTube</text>
+
+      <rect x="549" y="0" width="170" height="50" rx="10" fill="#151522" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="561" y="21" fill="#ffffff" font-size="11.5" font-weight="600">统一媒体工作台</text>
+      <text x="561" y="38" fill="#8e98b0" font-size="10">抠图 · OCR · 转换 · 剪辑</text>
+
+      <rect x="732" y="0" width="170" height="50" rx="10" fill="#151522" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="744" y="21" fill="#ffffff" font-size="11.5" font-weight="600">局域网互联 &amp; 快传</text>
+      <text x="744" y="38" fill="#8e98b0" font-size="10">自动发现 · 手机扫码互传</text>
+
+      <rect x="915" y="0" width="173" height="50" rx="10" fill="#151522" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="927" y="21" fill="#ffffff" font-size="11.5" font-weight="600">汇率 &amp; 网络监控</text>
+      <text x="927" y="38" fill="#8e98b0" font-size="10">0ms 缓存 · 多线延迟图</text>
+    </g>
+  </g>
+
+  <!-- Connector 2 -> 3 -->
+  <path d="M600 296 V314" stroke="#bf5af2" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3"/>
+
+  <!-- LAYER 3: OS-Adaptive Native Rust Engine -->
+  <g transform="translate(36, 316)">
+    <rect width="1128" height="106" rx="16" fill="url(#l3)" stroke="#ff9f0a" stroke-opacity="0.32"/>
+    <text x="20" y="26" fill="#ffc266" font-family="-apple-system, 'SF Pro Text', 'PingFang SC', sans-serif" font-size="12" font-weight="700" letter-spacing="0.03em">LAYER 3 · 跨平台原生内核与硬件加速桥接（src-tauri/src/services/* — 同一套业务接口，双端最优引擎）</text>
+
+    <g transform="translate(20, 40)" font-family="-apple-system, 'PingFang SC', sans-serif">
+      <rect x="0" y="0" width="352" height="50" rx="10" fill="#1b1615" fill-opacity="0.88" stroke="#ff9f0a" stroke-opacity="0.3"/>
+      <text x="14" y="21" fill="#ffffff" font-size="12" font-weight="600">macOS Apple 原生框架通道</text>
+      <text x="14" y="38" fill="#a89e95" font-size="10.5">Vision OCR/抠图 · AVFoundation 快剪 · ImageIO · NSPopover</text>
+
+      <rect x="368" y="0" width="352" height="50" rx="10" fill="#1b1615" fill-opacity="0.88" stroke="#ff9f0a" stroke-opacity="0.3"/>
+      <text x="382" y="21" fill="#ffffff" font-size="12" font-weight="600">Windows 独立原生适配通道</text>
+      <text x="382" y="38" fill="#a89e95" font-size="10.5">ONNX Runtime (RMBG-1.4 / PP-OCRv4) · 按需 FFmpeg · 单实例锁</text>
+
+      <rect x="736" y="0" width="352" height="50" rx="10" fill="#1b1615" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="750" y="21" fill="#ffffff" font-size="12" font-weight="600">安全隔离与系统服务</text>
+      <text x="750" y="38" fill="#8e98b0" font-size="10.5">Rust 侧密钥隔离 · xcache:// 异步协议 · Ed25519 静默自动更新</text>
+    </g>
+  </g>
+
+  <!-- Connector 3 -> 4 -->
+  <path d="M600 422 V440" stroke="#30d158" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 3"/>
+
+  <!-- LAYER 4: Local-First Storage & P2P Sync Fabric -->
+  <g transform="translate(36, 442)">
+    <rect width="1128" height="104" rx="16" fill="url(#l4)" stroke="#30d158" stroke-opacity="0.32"/>
+    <text x="20" y="26" fill="#7be897" font-family="-apple-system, 'SF Pro Text', 'PingFang SC', sans-serif" font-size="12" font-weight="700" letter-spacing="0.03em">LAYER 4 · 本地优先存储与端到端加密局域网同步层（Zero-Cloud · Local-First）</text>
+
+    <g transform="translate(20, 40)" font-family="-apple-system, 'PingFang SC', sans-serif">
+      <rect x="0" y="0" width="260" height="48" rx="10" fill="#111a18" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="14" y="21" fill="#ffffff" font-size="12" font-weight="600">SQLite WAL 本地库</text>
+      <text x="14" y="37" fill="#8ea39b" font-size="10.5">自动增量迁移 · 离线一键 Zip 备份</text>
+
+      <rect x="276" y="0" width="260" height="48" rx="10" fill="#111a18" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="290" y="21" fill="#ffffff" font-size="12" font-weight="600">X25519 + ChaCha20 加密</text>
+      <text x="290" y="37" fill="#8ea39b" font-size="10.5">设备指纹配对 · 端到端加密传输</text>
+
+      <rect x="552" y="0" width="260" height="48" rx="10" fill="#111a18" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="566" y="21" fill="#ffffff" font-size="12" font-weight="600">UDP/TCP 局域网自发现</text>
+      <text x="566" y="37" fill="#8ea39b" font-size="10.5">记住信任设备 · 离线缓存队列重发</text>
+
+      <rect x="828" y="0" width="260" height="48" rx="10" fill="#111a18" fill-opacity="0.88" stroke="#ffffff" stroke-opacity="0.1"/>
+      <text x="842" y="21" fill="#ffffff" font-size="12" font-weight="600">手机扫码 Web 桥接</text>
+      <text x="842" y="37" fill="#8ea39b" font-size="10.5">零安装浏览器互传文字、图片与文件</text>
+    </g>
+  </g>
+</svg>

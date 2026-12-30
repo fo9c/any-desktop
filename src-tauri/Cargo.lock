@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "gongjutai"
-version = "0.43.2"
+version = "0.43.3"
 dependencies = [
  "arboard",
  "base64 0.23.1",

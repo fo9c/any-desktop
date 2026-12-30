@@ -180,8 +180,8 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
         <div data-tauri-drag-region className="relative z-[1] h-[50px] shrink-0" />
       )}
 
-      <div className="relative z-[1] px-3">
-        <label className="sb-glass-search flex h-[29px] items-center gap-1.5 rounded-full px-2.5">
+      <div className="relative z-[1] px-[12px]">
+        <label className="sb-glass-search flex h-[30px] items-center gap-[7px] rounded-full px-[10px]">
           <Search size={13} className="shrink-0 text-text-3" />
           <input
             placeholder="搜索"
@@ -213,7 +213,7 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
         </label>
       </div>
 
-      <nav className="relative z-[1] mt-3 flex-1 overflow-y-auto px-2.5">
+      <nav className="relative z-[1] mt-[12px] flex-1 overflow-y-auto px-[12px]">
         {home && hit(home.id, home.title) && (
           <NavRow
             id={home.id}
@@ -228,9 +228,9 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
           const items = modules.filter((m) => m.group === g && m.id !== HOME_ID && hit(m.id, m.title));
           if (items.length === 0) return null;
           return (
-            <div key={g} className="mt-4">
-              <div className="mb-1 px-2.5 text-caption text-text-3">{groupTitles[g]}</div>
-              <div className="flex flex-col gap-[1px]">
+            <div key={g} className="mt-[16px]">
+              <div className="mb-[4px] px-[10px] text-caption text-text-3">{groupTitles[g]}</div>
+              <div className="flex flex-col gap-[2px]">
                 {items.map((m) => (
                   <NavRow
                     key={m.id}
@@ -249,10 +249,10 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
             </div>
           );
         })}
-        {query && !firstHit && !settingsHit && <div className="mt-4 px-2.5 text-body text-text-3">没有匹配的页面</div>}
+        {query && !firstHit && !settingsHit && <div className="mt-[16px] px-[10px] text-body text-text-3">没有匹配的页面</div>}
       </nav>
 
-      <div className={`relative z-[1] shrink-0 px-2.5 pb-2.5 pt-2 transition-opacity duration-fast ${settingsHit ? "" : "pointer-events-none opacity-30"}`}>
+      <div className={`relative z-[1] shrink-0 px-[12px] pb-[12px] pt-[8px] transition-opacity duration-fast ${settingsHit ? "" : "pointer-events-none opacity-30"}`}>
         <AnimatePresence initial={false}>
           {showReadyCard && (
             <motion.div
