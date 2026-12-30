@@ -15,9 +15,15 @@
       <stop offset="60%" stop-color="#5ac8fa" stop-opacity="0.06"/>
       <stop offset="100%" stop-color="#5ac8fa" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="logoGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#309eff"/>
-      <stop offset="100%" stop-color="#0066e6"/>
+    <linearGradient id="logoRing" x1="10" y1="44" x2="46" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c7bff"/>
+      <stop offset="55%" stop-color="#1e4de0"/>
+      <stop offset="100%" stop-color="#121e5c"/>
+    </linearGradient>
+    <linearGradient id="logoStem" x1="42" y1="16" x2="42" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14236b"/>
+      <stop offset="55%" stop-color="#0b1024"/>
+      <stop offset="100%" stop-color="#07080d"/>
     </linearGradient>
     <linearGradient id="winGlass" x1="560" y1="44" x2="1148" y2="376" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#222634" stop-opacity="0.92"/>
@@ -54,10 +60,15 @@
 
   <!-- Left Brand Column -->
   <g transform="translate(64, 66)">
-    <!-- Squircle Logo -->
-    <rect x="0" y="0" width="58" height="58" rx="15" fill="url(#logoGrad)"/>
-    <rect x="0.5" y="0.5" width="57" height="57" rx="14.5" stroke="#ffffff" stroke-opacity="0.35"/>
-    <text x="29" y="39" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="31" font-weight="700" letter-spacing="-0.03em">a</text>
+    <!-- Official Any Squircle Logo (1:1 vector of src/assets/any-logo.png) -->
+    <rect x="0" y="0" width="58" height="58" rx="15" fill="#ffffff"/>
+    <rect x="0.5" y="0.5" width="57" height="57" rx="14.5" stroke="#ffffff" stroke-opacity="0.7"/>
+    <!-- Sky-blue right pill peeking above the top-right curve -->
+    <rect x="36.2" y="13.2" width="7.2" height="22" rx="3.6" fill="#66b8ff"/>
+    <!-- Main electric-blue circular ring flowing smoothly into the dark right stem -->
+    <path d="M 38.4 35.4 C 36.0 39.7 31.6 42.5 26.2 42.5 C 18.7 42.5 13.0 36.8 13.0 29.3 C 13.0 21.8 18.7 16.1 26.2 16.1 C 33.7 16.1 39.8 21.7 39.8 29.6 L 39.8 40.6" stroke="url(#logoRing)" stroke-width="7.0" stroke-linecap="round" fill="none"/>
+    <!-- Deep midnight-black foreground right vertical curve -->
+    <path d="M 32.8 17.8 C 37.2 20.1 39.8 24.4 39.8 29.6 L 39.8 40.6" stroke="url(#logoStem)" stroke-width="7.0" stroke-linecap="round" fill="none"/>
 
     <!-- Open-Source Tag -->
     <g transform="translate(74, 14)">

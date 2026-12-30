@@ -679,31 +679,38 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
               )
             ) : (
               <>
-                {streamItems.map((item) => (
-                  <TransferBubble
-                    key={item.id}
-                    item={item}
-                    copied={copiedKey === item.id}
-                    onCopy={() => item.text && void copyRaw(item.id, item.text)}
-                    onCopyImage={() =>
-                      void lanApi
-                        .copyFile(item.id)
-                        .then(() => markCopied(item.id))
-                        .catch((e) => flash("err", `复制图片失败：${e}`))
-                    }
-                    onPreview={() => setPreviewItem(item)}
-                    onOpen={() => void lanApi.openFile(item.id).catch((e) => flash("err", String(e)))}
-                    onReveal={() => void lanApi.revealFile(item.id).catch((e) => flash("err", String(e)))}
-                    onRespond={(accept) => void lanApi.respondTransfer(item.id, accept)}
-                    onRetry={() =>
-                      void lanApi
-                        .retryTransfer(item.id)
-                        .then((sent) => flash(sent ? "ok" : "info", sent ? "已成功送达" : "对方暂未连上，已保留在待发队列自动重试"))
-                        .catch((e) => flash("err", String(e)))
-                    }
-                    onCancelQueued={() => void lanApi.cancelQueuedTransfer(item.id)}
-                  />
-                ))}
+                {(() => {
+                  let qIdx = 0;
+                  return streamItems.map((item) => {
+                    const queuePos = item.status === "queued" ? ++qIdx : undefined;
+                    return (
+                      <TransferBubble
+                        key={item.id}
+                        item={item}
+                        queuePos={queuePos}
+                        copied={copiedKey === item.id}
+                        onCopy={() => item.text && void copyRaw(item.id, item.text)}
+                        onCopyImage={() =>
+                          void lanApi
+                            .copyFile(item.id)
+                            .then(() => markCopied(item.id))
+                            .catch((e) => flash("err", `复制图片失败：${e}`))
+                        }
+                        onPreview={() => setPreviewItem(item)}
+                        onOpen={() => void lanApi.openFile(item.id).catch((e) => flash("err", String(e)))}
+                        onReveal={() => void lanApi.revealFile(item.id).catch((e) => flash("err", String(e)))}
+                        onRespond={(accept) => void lanApi.respondTransfer(item.id, accept)}
+                        onRetry={() =>
+                          void lanApi
+                            .retryTransfer(item.id)
+                            .then((sent) => flash(sent ? "ok" : "info", sent ? "已成功送达" : "对方暂未上线，已保留在队列中按序等待发送"))
+                            .catch((e) => flash("err", String(e)))
+                        }
+                        onCancelQueued={() => void lanApi.cancelQueuedTransfer(item.id)}
+                      />
+                    );
+                  });
+                })()}
                 <div ref={feedEndRef} />
               </>
             )}
@@ -796,6 +803,7 @@ export default function LanTransferView({ module }: { module: ModuleDef }) {
 
 function TransferBubble({
   item,
+  queuePos,
   copied,
   onCopy,
   onCopyImage,
@@ -807,6 +815,7 @@ function TransferBubble({
   onCancelQueued,
 }: {
   item: TransferView;
+  queuePos?: number;
   copied: boolean;
   onCopy: () => void;
   onCopyImage: () => void;
@@ -855,7 +864,7 @@ function TransferBubble({
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {formatBytes(item.size)}
               {item.status === "queued"
-                ? " · 待送达（对方上线自动发送）"
+                ? ` · 排队 #${queuePos ?? 1}（对方上线按序发送）`
                 : item.status === "transferring"
                 ? ` · ${pct}%${item.speed_bps ? ` · ${formatSpeed(item.speed_bps)}` : ""}`
                 : item.status === "done" && item.speed_bps
@@ -907,7 +916,7 @@ function TransferBubble({
             <div className="lan-file-sub">
               {formatBytes(item.size)}
               {item.status === "queued"
-                ? " · 待送达（对方上线自动发送）"
+                ? ` · 排队 #${queuePos ?? 1}（对方上线按序发送）`
                 : item.status === "transferring"
                 ? ` · ${pct}%${item.speed_bps ? ` · ${formatSpeed(item.speed_bps)}` : ""}`
                 : item.status === "pending"
@@ -955,7 +964,9 @@ function TransferBubble({
         <span>{formatTime(item.ts)}</span>
         {item.status === "queued" && (
           <>
-            <span style={{ color: "var(--warn)", fontWeight: 500 }}>待送达 · 对方上线自动发送</span>
+            <span style={{ color: "var(--warn)", fontWeight: 500 }}>
+              排队 #{queuePos ?? 1} · 对方上线按序发送
+            </span>
             <button type="button" onClick={onRetry} className="lan-copy-btn">
               <RefreshCw size={11} />
               <span>重试</span>
