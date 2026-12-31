@@ -222,7 +222,7 @@ input::placeholder {
   dynamic-range-limit: standard;
 }
 
-/* App Store 液体玻璃悬浮侧栏：交互态与指针光学折射 */
+/* App Store 液体玻璃悬浮侧栏：静态玻璃材质与克制的行内交互态 */
 .sb-glass-search {
   background: var(--glass-search-bg);
   box-shadow: var(--glass-search-shadow);

@@ -198,22 +198,9 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
     };
   }, [positionPill]);
 
-  // 指针在液体玻璃表面滑过时，柔化追踪一束微弱的玻璃表面反射高光（零重渲染，仅改 CSS 变量）
-  const sheenRef = useRef<HTMLDivElement>(null);
-  const onGlassMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (reduced || !sheenRef.current) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    sheenRef.current.style.setProperty("--mx", `${Math.round(e.clientX - r.left)}px`);
-    sheenRef.current.style.setProperty("--my", `${Math.round(e.clientY - r.top)}px`);
-    sheenRef.current.style.opacity = "1";
-  };
-  const onGlassLeave = () => {
-    if (sheenRef.current) sheenRef.current.style.opacity = "0";
-  };
-
   const innerContent = (
     <div ref={shellRef} className="relative flex h-full w-full flex-col">
-      {/* 液体玻璃曲面顶部高光 + 底部漫反射 + 指针随动微光 */}
+      {/* 静态液体玻璃光学层：柔和顶面高光 + 底部漫反射（纯静态单次绘制，零鼠标追踪重绘） */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 h-[42%]"
@@ -223,14 +210,6 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[24%]"
         style={{ background: "var(--glass-bounce)" }}
-      />
-      <div
-        ref={sheenRef}
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300"
-        style={{
-          background: "radial-gradient(220px circle at var(--mx, 50%) var(--my, 20%), var(--glass-pointer) 0%, transparent 72%)",
-        }}
       />
 
       {/* 单个纯 GPU 合成层悬浮选中胶囊（120fps 零卡顿，Expo-Out 快中慢尾） */}
@@ -438,8 +417,6 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
     return (
       <aside className="fixed bottom-2 left-2 top-2 z-30 w-[220px]">
         <div
-          onPointerMove={onGlassMove}
-          onPointerLeave={onGlassLeave}
           className="relative flex h-full w-full flex-col overflow-hidden rounded-[18px]"
           style={{
             background: "var(--win-sidebar-bg)",
@@ -463,8 +440,6 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
       <Squircle
         radius={18}
         rim
-        onPointerMove={onGlassMove}
-        onPointerLeave={onGlassLeave}
         className="flex h-full w-full flex-col"
         style={{
           background: "var(--glass-tint)",

@@ -11,7 +11,6 @@
   --glass-tint: linear-gradient(166deg, rgba(238, 241, 247, 0.92) 0%, rgba(229, 234, 242, 0.85) 52%, rgba(236, 239, 246, 0.9) 100%);
   --glass-specular: radial-gradient(130% 54% at 18% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.36) 48%, transparent 100%);
   --glass-bounce: linear-gradient(0deg, rgba(255, 255, 255, 0.62) 0%, transparent 100%);
-  --glass-pointer: rgba(255, 255, 255, 0.62);
   --glass-rim-top: rgba(255, 255, 255, 0.98);
   --glass-rim-mid: rgba(255, 255, 255, 0.56);
   --glass-rim-bottom: rgba(255, 255, 255, 0.88);
@@ -118,7 +117,6 @@
     --glass-tint: linear-gradient(166deg, rgba(56, 58, 67, 0.88) 0%, rgba(38, 40, 47, 0.82) 52%, rgba(46, 48, 56, 0.86) 100%);
     --glass-specular: radial-gradient(130% 54% at 18% 0%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 48%, transparent 100%);
     --glass-bounce: linear-gradient(0deg, rgba(255, 255, 255, 0.06) 0%, transparent 100%);
-    --glass-pointer: rgba(255, 255, 255, 0.08);
     --glass-rim-top: rgba(255, 255, 255, 0.28);
     --glass-rim-mid: rgba(255, 255, 255, 0.08);
     --glass-rim-bottom: rgba(255, 255, 255, 0.16);
