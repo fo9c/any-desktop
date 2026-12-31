@@ -30,6 +30,7 @@ interface Props {
 }
 
 const W = 360;
+const TODO_COLOR_NAMES = ["橙色", "红色", "蓝色", "绿色", "紫色", "灰色"];
 
 /** 卡片位置跟着锚点走：左栏账号放在行下方（不够放上方），右栏条目放在左侧，「添加账号」按钮放在按钮下方右对齐 */
 function usePlacement(target: Target, ref: React.RefObject<HTMLDivElement | null>) {
@@ -450,30 +451,30 @@ function AccountCard({ target, accounts, idents, onClose, onCreated }: Props) {
   const groups = groupsOf(accounts).filter(Boolean);
   if (f.group && !groups.includes(f.group)) groups.push(f.group);
   const [newGroup, setNewGroup] = useState<string | null>(null);
-  // 分组和邮箱一样默认收起：上面只放当前分组，展开后列出其他分组和「新分组」；选中就收起
-  const [gOpen, setGOpen] = useState(false);
+  // 分组 / 邮箱 / 手机号 / 社交账号共用互斥展开态：点开一个时，另一个已展开的自动合拢
+  const [openSection, setOpenSection] = useState<"group" | Ident["kind"] | null>(null);
+  const gOpen = openSection === "group";
   const gPinned = useRef("");
   const gTop = gOpen ? gPinned.current : f.group;
   const gRest = groups.filter((g) => g !== gTop);
   const toggleGroups = () => {
     if (!gOpen) gPinned.current = f.group;
-    setGOpen((o) => !o);
+    setOpenSection((cur) => (cur === "group" ? null : "group"));
     setNewGroup(null);
   };
   const pickGroup = (g: string) => {
     put("group", f.group === g ? "" : g);
-    if (gOpen && g !== gTop) setGOpen(false);
+    if (gOpen && g !== gTop) setOpenSection(null);
   };
   const commitGroup = () => {
     const g = newGroup?.trim();
     if (g) {
       put("group", g);
-      setGOpen(false);
+      setOpenSection(null);
     }
     setNewGroup(null);
   };
   const [confirm, setConfirm] = useConfirm();
-  const [open, setOpen] = useState<Set<string>>(new Set());
   const pinned = useRef<Record<string, number[]>>({});
   const accId = target.id ?? idRef.current;
   const files = accounts.find((a) => a.id === accId)?.files ?? [];
@@ -605,17 +606,13 @@ function AccountCard({ target, accounts, idents, onClose, onCreated }: Props) {
           IDENT_KINDS.filter((k) => k.kind !== "social" || idents.some((i) => i.kind === "social")).map(({ kind, label }) => {
             const all = orderIdents(idents).filter((i) => i.kind === kind);
             // 上面一行：收起时绑定着的（展开期间冻结，点着切换不会跳位置）；下面展开区：其余的
-            const expanded = open.has(kind);
+            const expanded = openSection === kind;
             const top = all.filter((i) => (expanded ? (pinned.current[kind] ?? []) : f.links).includes(i.id));
             const rest = all.filter((i) => !top.includes(i));
             const toggle = () => {
               if (!expanded) pinned.current[kind] = f.links.slice();
-              setOpen((o) => {
-                const n = new Set(o);
-                if (n.has(kind)) n.delete(kind);
-                else n.add(kind);
-                return n;
-              });
+              setNewGroup(null);
+              setOpenSection((cur) => (cur === kind ? null : kind));
             };
             const chip = (i: Ident) => {
               const on = f.links.includes(i.id);
@@ -704,10 +701,24 @@ function AccountCard({ target, accounts, idents, onClose, onCreated }: Props) {
               style={f.todo ? { color: todoColor(f.todo_color), fontWeight: 600 } : undefined}
             />
             {/* 提醒的颜色：列表里那行提示也用这个颜色；不想要了直接删掉文字 */}
-            <span className="lg-swatch">
-              {TODO_COLORS.map((c, n) => (
-                <button key={n} type="button" className={f.todo_color === n ? "on" : ""} style={{ color: c }} title="提醒颜色" onClick={() => put("todo_color", n)} />
-              ))}
+            <span className="lg-swatch" role="radiogroup" aria-label="提醒颜色">
+              {TODO_COLORS.map((c, n) => {
+                const active = f.todo_color === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={active ? "on" : ""}
+                    style={{ color: c }}
+                    title={`提醒颜色 · ${TODO_COLOR_NAMES[n] ?? ""}`}
+                    onClick={() => put("todo_color", n)}
+                  >
+                    <span className="lg-swatch-dot" />
+                  </button>
+                );
+              })}
             </span>
           </div>
         </div>
