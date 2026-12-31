@@ -25,6 +25,36 @@ fn show_main_window(app: AppHandle) {
     show_main(&app);
 }
 
+#[cfg(target_os = "windows")]
+fn apply_windows_rounded_corners(window: &tauri::WebviewWindow) {
+    // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2（Windows 11 原生 8px 圆角 + 原生阴影）
+    // Windows 10 不支持该属性时会安全忽略，不影响运行。
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: u32 = 2;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut core::ffi::c_void,
+            dw_attribute: u32,
+            pv_attribute: *const core::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    if let Ok(hwnd) = window.hwnd() {
+        let preference = DWMWCP_ROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd.0,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &preference as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
 /// 退出、重启或开始自动更新安装前，先移除系统托盘图标并释放 Windows 单实例锁，
 /// 防止 Windows 托盘区残留僵尸图标或新旧进程并存导致双图标。
 fn cleanup_before_exit(app: &AppHandle) {
@@ -279,16 +309,21 @@ pub fn run() {
             }
             #[cfg(target_os = "windows")]
             if let Some(main) = app.get_webview_window("main") {
-                // 移除生硬的原生 Win32 白标题栏，改用无边框 + 系统阴影 + 前端极简顶栏与实体化磨砂侧栏
+                // 移除生硬的原生 Win32 白标题栏，改用无边框 + Windows 11 原生 8px DWM 圆角与系统阴影
                 let _ = main.set_decorations(false);
                 let _ = main.set_shadow(true);
+                apply_windows_rounded_corners(&main);
             }
-            // 菜单栏小窗口：换成原生面板 + 系统弹窗毛玻璃材质（四周 18pt 柔和圆角）
+            // 菜单栏小窗口：macOS 用原生面板 + 系统弹窗毛玻璃；Windows 同样启用原生 8px DWM 圆角
             #[cfg(target_os = "macos")]
             if let Some(tray) = app.get_webview_window("tray") {
                 use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
                 services::tray_panel::install(&tray);
                 let _ = apply_vibrancy(&tray, NSVisualEffectMaterial::Popover, Some(NSVisualEffectState::Active), Some(18.0));
+            }
+            #[cfg(target_os = "windows")]
+            if let Some(tray) = app.get_webview_window("tray") {
+                apply_windows_rounded_corners(&tray);
             }
 
             // 托盘菜单

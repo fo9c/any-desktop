@@ -412,12 +412,12 @@ export default function Sidebar({ current, onSelect }: SidebarProps) {
     </div>
   );
 
-  // Windows WebView2 下避开 filter:drop-shadow + SVG clip-path 叠层，保持锐利字体与同款悬浮液体玻璃外观
+  // Windows WebView2 下避开 filter:drop-shadow + SVG clip-path 叠层，采用 12px 克制圆角与 Win11 原生 8px 外窗协调
   if (winMode) {
     return (
       <aside className="fixed bottom-2 left-2 top-2 z-30 w-[220px]">
         <div
-          className="relative flex h-full w-full flex-col overflow-hidden rounded-[18px]"
+          className="relative flex h-full w-full flex-col overflow-hidden rounded-[12px]"
           style={{
             background: "var(--win-sidebar-bg)",
             boxShadow:

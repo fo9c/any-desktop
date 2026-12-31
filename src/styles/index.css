@@ -20,18 +20,12 @@ body {
   background: transparent;
 }
 
-/* Windows 无边框模式：实体圆角窗口外壳 + 极简顶栏控制按钮，彻底告别生硬白框和桌面直透 */
+/* Windows 无边框模式：底板完整贴合 Windows 11 原生 8px DWM 圆角与系统阴影，彻底消除双层圆角错位与角部缺口 */
 html.is-win #root {
   position: fixed;
   inset: 0;
   background: var(--win-shell);
-  border-radius: 12px;
   overflow: hidden;
-  clip-path: inset(0 round 12px);
-}
-html.is-win.is-maximized #root {
-  border-radius: 0;
-  clip-path: none;
 }
 
 .win-controls {
