@@ -222,18 +222,24 @@ mod win_ffmpeg {
         None
     }
 
-    pub fn trim(ff: &Path, src: &Path, dest: &Path, start_sec: f64, end_sec: f64, mode: &str, mute: bool) -> Result<(), String> {
+    pub fn trim(ff: &Path, src: &Path, dest: &Path, start_sec: f64, end_sec: f64, mode: &str, mute: bool, gif_fps: u32, gif_width: u32) -> Result<(), String> {
         let len = (end_sec - start_sec).max(0.1);
         let mut c = run_cmd(ff);
         c.args(["-y", "-hide_banner", "-loglevel", "error"]);
         if mode == "gif" {
             let gif_len = len.min(20.0);
+            let fps = gif_fps.clamp(6, 24);
+            let scale_part = if gif_width > 0 {
+                format!(",scale='min({},iw)':-2:flags=lanczos", gif_width.clamp(240, 1920))
+            } else {
+                String::new()
+            };
+            let vf = format!(
+                "fps={fps}{scale_part},split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+            );
             c.args(["-ss", &format!("{start_sec:.3}"), "-t", &format!("{gif_len:.3}"), "-i"])
                 .arg(src)
-                .args([
-                    "-vf",
-                    "fps=15,scale='min(720,iw)':-2:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
-                ])
+                .args(["-vf", &vf])
                 .arg(dest);
         } else if mode == "accurate" {
             c.args(["-ss", &format!("{start_sec:.3}"), "-t", &format!("{len:.3}"), "-i"])
@@ -445,6 +451,8 @@ pub async fn vidtrim_export(
     end_sec: f64,
     mode: String,
     mute: bool,
+    gif_fps: Option<u32>,
+    gif_width: Option<u32>,
 ) -> Result<TrimOut, String> {
     let paths = app.state::<Paths>().inner().clone();
     let dir = work_dir(&app)?;
@@ -454,6 +462,8 @@ pub async fn vidtrim_export(
     if !(start_sec.is_finite() && end_sec.is_finite() && end_sec > start_sec + 0.05) {
         return Err("剪辑区间太短，请至少选择 0.1 秒".into());
     }
+    let gif_fps = gif_fps.unwrap_or(15).clamp(6, 24);
+    let gif_width = gif_width.unwrap_or(720);
     tauri::async_runtime::spawn_blocking(move || {
         let t0 = Instant::now();
         let src_path = PathBuf::from(&src);
@@ -466,7 +476,7 @@ pub async fn vidtrim_export(
         #[cfg(target_os = "macos")]
         {
             if mode == "gif" {
-                super::vidtrim_mac::trim_gif(&src_path, &out, start_sec, end_sec)?;
+                super::vidtrim_mac::trim_gif(&src_path, &out, start_sec, end_sec, gif_fps, gif_width)?;
             } else {
                 super::vidtrim_mac::trim_mp4(&src_path, &out, start_sec, end_sec, mode == "accurate", mute)?;
             }
@@ -474,7 +484,7 @@ pub async fn vidtrim_export(
         #[cfg(not(target_os = "macos"))]
         {
             let ff = win_ffmpeg::find_ffmpeg(&paths).ok_or("请先点击「下载剪辑引擎」以启用视频导出")?;
-            win_ffmpeg::trim(&ff, &src_path, &out, start_sec, end_sec, &mode, mute)?;
+            win_ffmpeg::trim(&ff, &src_path, &out, start_sec, end_sec, &mode, mute, gif_fps, gif_width)?;
         }
 
         let bytes = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);

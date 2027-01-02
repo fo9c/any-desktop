@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Maximize2, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { usePageActive } from "../../lib/pageActive";
+import { LiveTextOverlay, LiveTextPill, hasActiveTextSelection, useLiveText } from "../../ui/LiveTextOverlay";
 import { EASE, fileSrc } from "./shared";
 
 export interface PreviewSource {
@@ -105,14 +106,19 @@ export function ImagePreviewModal({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
+  const [revealText, setRevealText] = useState(false);
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+
+  const activePath = source ? (showCompare && source.compareSrc ? source.compareSrc : source.src) : null;
+  const liveText = useLiveText(activePath, open && Boolean(activePath));
 
   useEffect(() => {
     if (!open) return;
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setShowCompare(false);
+    setRevealText(false);
   }, [open, source?.src]);
 
   useEffect(() => {
@@ -219,7 +225,13 @@ export function ImagePreviewModal({
           aria-label="图片放大预览"
           className="fixed inset-0 z-[1000] flex select-none items-center justify-center"
           style={{ cursor: zoom > 1 ? "default" : "zoom-out" }}
-          onClick={onClose}
+          onClick={() => {
+            if (hasActiveTextSelection()) {
+              window.getSelection()?.removeAllRanges();
+              return;
+            }
+            onClose();
+          }}
           onWheel={onWheel}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -264,11 +276,14 @@ export function ImagePreviewModal({
             </div>
           )}
 
-          {/* 右上角控制栏：缩放 + 关闭 */}
+          {/* 右上角控制栏：实况文本 + 缩放 + 关闭 */}
           <div
             onClick={(e) => e.stopPropagation()}
             className="absolute top-[10px] right-[20px] z-[2] flex items-center gap-[6px]"
           >
+            {liveText.hasText && (
+              <LiveTextPill count={liveText.lines.length} fullText={liveText.fullText} onHoverChange={setRevealText} />
+            )}
             <button type="button" title="缩小 (-)" aria-label="缩小" disabled={zoom <= 1} onClick={() => clampZoom(zoom - 0.35)} className={iconBtn}>
               <Minus size={15} />
             </button>
@@ -317,6 +332,13 @@ export function ImagePreviewModal({
             }}
           >
             <img src={imgSrc} alt="" draggable={false} className="h-full w-full object-contain" />
+            <LiveTextOverlay
+              lines={liveText.lines}
+              imgWidth={liveText.width || natW}
+              imgHeight={liveText.height || natH}
+              fit="contain"
+              revealAll={revealText}
+            />
           </motion.div>
 
           {/* 底部信息与快捷键提示 */}

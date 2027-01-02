@@ -3,6 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Copy, ExternalLink, FolderOpen, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { formatBytes } from "../../services";
+import { LiveTextOverlay, LiveTextPill, hasActiveTextSelection, useLiveText } from "../../ui/LiveTextOverlay";
 import type { TransferView } from "../lan/api";
 
 /** 数据传输应用内大图预览灯箱：滚轮/按钮缩放、双击还原、拖曳平移、Esc 关闭、一键复制与定位。 */
@@ -23,11 +24,18 @@ export default function ImageLightbox({
 }) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [revealText, setRevealText] = useState(false);
+  const [natSize, setNatSize] = useState({ w: 0, h: 0 });
   const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+
+  const ocrPath = item?.path || item?.preview_path || null;
+  const liveText = useLiveText(ocrPath, Boolean(item));
 
   useEffect(() => {
     setScale(1);
     setOffset({ x: 0, y: 0 });
+    setRevealText(false);
+    setNatSize({ w: 0, h: 0 });
   }, [item?.id]);
 
   useEffect(() => {
@@ -63,7 +71,13 @@ export default function ImageLightbox({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
           className="lan-lb-backdrop"
-          onClick={onClose}
+          onClick={() => {
+            if (hasActiveTextSelection()) {
+              window.getSelection()?.removeAllRanges();
+              return;
+            }
+            onClose();
+          }}
           onWheel={(e) => {
             e.preventDefault();
             clampScale(scale + (e.deltaY < 0 ? 0.2 : -0.2));
@@ -116,16 +130,33 @@ export default function ImageLightbox({
               dragRef.current = null;
             }}
           >
-            <img
-              src={src}
-              alt={item.name}
-              draggable={false}
-              className="lan-lb-img"
+            <div
+              className="relative inline-block leading-none"
               style={{
                 transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
                 cursor: scale > 1.02 ? "grab" : "zoom-in",
               }}
-            />
+            >
+              <img
+                src={src}
+                alt={item.name}
+                draggable={false}
+                className="lan-lb-img block"
+                onLoad={(e) => {
+                  const el = e.currentTarget;
+                  if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                    setNatSize({ w: el.naturalWidth, h: el.naturalHeight });
+                  }
+                }}
+              />
+              <LiveTextOverlay
+                lines={liveText.lines}
+                imgWidth={liveText.width || natSize.w}
+                imgHeight={liveText.height || natSize.h}
+                fit="contain"
+                revealAll={revealText}
+              />
+            </div>
           </motion.div>
 
           {/* 底部悬浮操作胶囊 */}
@@ -175,6 +206,9 @@ export default function ImageLightbox({
             <div className="lan-lb-divider" />
 
             <div className="lan-lb-group">
+              {liveText.hasText && (
+                <LiveTextPill count={liveText.lines.length} fullText={liveText.fullText} onHoverChange={setRevealText} />
+              )}
               <button type="button" className={`lan-lb-btn ${copied ? "ok" : "primary"}`} onClick={onCopyImage}>
                 {copied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copied ? "已复制" : "复制图片"}</span>

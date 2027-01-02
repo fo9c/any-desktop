@@ -190,6 +190,7 @@ pub fn run() {
             services::ai_engine::ai_engine_download,
             services::ai_engine::ai_engine_clear,
             services::imgtool::ocr_run,
+            services::imgtool::ocr_detect_silent,
             services::imgtool::imgconv_run,
             services::imgtool::imgtool_paste,
             services::imgtool::imgtool_save,

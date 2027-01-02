@@ -7,6 +7,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, Copy, Layers, Loader2, Scissors, X } from "lucide-react";
 import { navigateTo } from "../../lib/navigate";
 import { setPendingImage, setPendingVideo } from "../../lib/pendingVideo";
+import { LiveTextOverlay, LiveTextPill, hasActiveTextSelection, useLiveText } from "../../ui/LiveTextOverlay";
 import type { Local, MediaItem, Post } from "./types";
 
 const src = (p?: string | null) => (p ? (/^https?:/.test(p) ? p : convertFileSrc(p, "xcache")) : undefined);
@@ -352,6 +353,14 @@ export default function Lightbox({
   const m = post.media[index];
   const target = fit(m, vp.w, vp.h);
 
+  // 静默后台实况文本：打开照片后在后台自动识别，无需切换模式即可直接划选复制
+  const photoPath = m.kind === "photo" ? (local?.files[index]?.path ?? local?.thumbs[index] ?? null) : null;
+  const liveText = useLiveText(photoPath, settled && !closing);
+  const [revealText, setRevealText] = useState(false);
+  useEffect(() => {
+    setRevealText(false);
+  }, [index]);
+
   const close = () => {
     if (closing) return;
     const r = rectOf(index);
@@ -387,7 +396,16 @@ export default function Lightbox({
     "absolute top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full bg-[rgba(255,255,255,0.14)] text-white backdrop-blur-md transition-[background-color,transform,opacity] duration-fast ease-standard hover:bg-[rgba(255,255,255,0.24)] active:scale-90";
 
   return createPortal(
-    <div className="fixed inset-0 z-[1000] cursor-zoom-out" onClick={close}>
+    <div
+      className="fixed inset-0 z-[1000] cursor-zoom-out"
+      onClick={() => {
+        if (hasActiveTextSelection()) {
+          window.getSelection()?.removeAllRanges();
+          return;
+        }
+        close();
+      }}
+    >
       <motion.div
         className="absolute inset-0"
         style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(24px) saturate(1.1)", WebkitBackdropFilter: "blur(24px) saturate(1.1)" }}
@@ -418,6 +436,16 @@ export default function Lightbox({
             settled={settled}
             startAt={index === first ? startAt : 0}
           />
+          {m.kind === "photo" && (
+            <LiveTextOverlay
+              lines={liveText.lines}
+              imgWidth={liveText.width || m.orig_w}
+              imgHeight={liveText.height || m.orig_h}
+              fit="cover"
+              revealAll={revealText}
+              disabled={!!closing || !settled}
+            />
+          )}
         </motion.div>
       </motion.div>
 
@@ -450,7 +478,10 @@ export default function Lightbox({
       </button>
 
       {/* 当前这一张的 媒体工具 / 复制 / 保存：放在窗口右上角，和红绿灯同一高度，不随图片形状变化 */}
-      <div className="absolute right-[20px] top-[10px] flex gap-[8px] transition-opacity duration-fast ease-standard" style={fade(shown)}>
+      <div className="absolute right-[20px] top-[10px] flex items-center gap-[8px] transition-opacity duration-fast ease-standard" style={fade(shown)}>
+        {liveText.hasText && (
+          <LiveTextPill count={liveText.lines.length} fullText={liveText.fullText} onHoverChange={setRevealText} />
+        )}
         <ActionButton
           label={m.kind === "video" ? "在媒体工具中剪辑" : "在媒体工具中处理"}
           kind="media"

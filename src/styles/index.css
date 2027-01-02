@@ -216,6 +216,70 @@ input::placeholder {
   dynamic-range-limit: standard;
 }
 
+/* 全应用看图无感实况文本（Live Text）：透明精准叠字层，悬停即划选，零打扰 */
+.lt-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 4;
+}
+.lt-line {
+  position: absolute;
+  pointer-events: auto;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  border-radius: 3px;
+  transition: background-color 150ms var(--ease), box-shadow 150ms var(--ease);
+}
+.lt-line.reveal {
+  background: rgba(10, 132, 255, 0.16);
+  box-shadow: inset 0 0 0 0.5px rgba(10, 132, 255, 0.52);
+}
+.lt-span {
+  display: inline-block;
+  white-space: pre;
+  color: transparent;
+  transform-origin: 0 50%;
+  user-select: text;
+  -webkit-user-select: text;
+  font-family: -apple-system, "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+}
+.lt-span::selection {
+  color: transparent;
+  background: rgba(10, 132, 255, 0.38);
+}
+.lt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: #ffffff;
+  background: rgba(20, 20, 24, 0.62);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), 0 4px 16px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  transition: background-color 150ms var(--ease), transform 150ms var(--ease), color 150ms var(--ease);
+}
+.lt-pill:hover {
+  background: rgba(28, 28, 34, 0.8);
+}
+.lt-pill:active {
+  transform: scale(0.95);
+}
+.lt-pill.ok {
+  color: #4ade80;
+  background: rgba(20, 36, 26, 0.78);
+  box-shadow: inset 0 0 0 0.5px rgba(74, 222, 128, 0.36), 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
 /* App Store 液体玻璃悬浮侧栏：静态玻璃材质与克制的行内交互态 */
 .sb-glass-search {
   background: var(--glass-search-bg);

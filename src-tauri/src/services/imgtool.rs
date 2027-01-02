@@ -98,6 +98,85 @@ pub struct OcrOut {
     pub ms: u64,
 }
 
+#[derive(Serialize)]
+pub struct SilentOcrOut {
+    pub available: bool,
+    pub width: usize,
+    pub height: usize,
+    pub lines: Vec<OcrLine>,
+    pub ms: u64,
+}
+
+/// 静默后台实况文本识别（用于看图灯箱自动划选复制）：
+/// 直接原地读取图片，不改动 cache/ocr/ 工作区；Windows 尚未下载 OCR 引擎时静默返回 available: false，不报错、不打扰看图。
+#[tauri::command]
+pub async fn ocr_detect_silent(app: AppHandle, path: String) -> Result<SilentOcrOut, String> {
+    let paths = app.state::<Paths>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let t0 = Instant::now();
+        let p = PathBuf::from(&path);
+        if !p.is_file() {
+            return Ok(SilentOcrOut {
+                available: false,
+                width: 0,
+                height: 0,
+                lines: Vec::new(),
+                ms: 0,
+            });
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = &paths;
+            match super::imgtool_mac::recognize(&p) {
+                Ok((width, height, lines)) => Ok(SilentOcrOut {
+                    available: true,
+                    width,
+                    height,
+                    lines,
+                    ms: t0.elapsed().as_millis() as u64,
+                }),
+                Err(_) => Ok(SilentOcrOut {
+                    available: true,
+                    width: 0,
+                    height: 0,
+                    lines: Vec::new(),
+                    ms: t0.elapsed().as_millis() as u64,
+                }),
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if !super::ai_engine::compute_status(&paths).ocr_ready {
+                return Ok(SilentOcrOut {
+                    available: false,
+                    width: 0,
+                    height: 0,
+                    lines: Vec::new(),
+                    ms: 0,
+                });
+            }
+            match super::ai_engine::ocr_recognize(&paths, &p) {
+                Ok((width, height, lines)) => Ok(SilentOcrOut {
+                    available: true,
+                    width,
+                    height,
+                    lines,
+                    ms: t0.elapsed().as_millis() as u64,
+                }),
+                Err(_) => Ok(SilentOcrOut {
+                    available: true,
+                    width: 0,
+                    height: 0,
+                    lines: Vec::new(),
+                    ms: t0.elapsed().as_millis() as u64,
+                }),
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn ocr_run(app: AppHandle, path: String, name: Option<String>) -> Result<OcrOut, String> {
     let dir = work_dir(&app, "ocr")?;

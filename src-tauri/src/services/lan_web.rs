@@ -868,23 +868,24 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
 @keyframes pulse{0%{transform:scale(.8);opacity:.45}70%{transform:scale(2.1);opacity:0}100%{transform:scale(2.1);opacity:0}}
 .pill-tag{font-size:11px;font-weight:500;padding:4px 9px;border-radius:999px;background:var(--sub-bg);color:var(--text2);flex:none;}
 
-/* 顶部上传大卡片（带精致品牌浅色图标与按压微动效，键盘弹出时自动平滑折叠） */
-.actions-wrap{overflow:hidden;flex:none;transition:max-height .26s var(--ease),opacity .22s var(--ease),padding .26s var(--ease);max-height:112px;opacity:1;padding:12px 16px 6px;}
+/* 顶部上传大卡片（3 格轻卡片：拍照直传 / 相册视频 / 任意文件，键盘弹出时平滑折叠） */
+.actions-wrap{overflow:hidden;flex:none;transition:max-height .26s var(--ease),opacity .22s var(--ease),padding .26s var(--ease);max-height:118px;opacity:1;padding:12px 16px 6px;}
 .app.kb .actions-wrap{max-height:0;opacity:0;padding-top:0;padding-bottom:0;}
-.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;}
 .pick{
-  position:relative;overflow:hidden;border:0;border-radius:16px;padding:12px 13px;
+  position:relative;overflow:hidden;border:0;border-radius:16px;padding:11px 8px 10px;
   background:var(--card);box-shadow:var(--shadow),inset 0 0 0 .5px var(--line);
-  display:flex;align-items:center;gap:10px;text-align:left;cursor:pointer;color:var(--text);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;cursor:pointer;color:var(--text);
   transition:transform .2s var(--ease),box-shadow .2s var(--ease);
 }
-.pick:active{transform:scale(.965);}
-.pick-ic{width:36px;height:36px;border-radius:11px;flex:none;display:grid;place-items:center;}
+.pick:active{transform:scale(.96);}
+.pick-ic{width:34px;height:34px;border-radius:11px;flex:none;display:grid;place-items:center;}
+.pick-ic.amber{background:rgba(255,159,10,.15);color:#f59e0b;}
 .pick-ic.blue{background:rgba(10,132,255,.13);color:#0a84ff;}
 .pick-ic.green{background:rgba(34,197,94,.13);color:#16a34a;}
-.pick-tx{min-width:0;display:flex;flex-direction:column;gap:2px;}
-.pick strong{font-size:13.5px;font-weight:600;color:var(--text);}
-.pick span{font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pick-tx{min-width:0;display:flex;flex-direction:column;gap:1px;}
+.pick strong{font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;}
+.pick span{font-size:10.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .pick input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0;}
 
 /* 上传进度条（带平滑展开动画） */
@@ -989,11 +990,21 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
   <div class="actions-wrap">
     <div class="actions">
       <label class="pick">
+        <span class="pick-ic amber">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+        </span>
+        <span class="pick-tx">
+          <strong>拍照直传</strong>
+          <span>原图即拍即发</span>
+        </span>
+        <input id="pick-camera" type="file" accept="image/*" capture="environment" />
+      </label>
+      <label class="pick">
         <span class="pick-ic blue">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
         </span>
         <span class="pick-tx">
-          <strong>发照片 / 视频</strong>
+          <strong>相册 / 视频</strong>
           <span>原画质不压缩</span>
         </span>
         <input id="pick-media" type="file" accept="image/*,video/*" multiple />
@@ -1003,7 +1014,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:v
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
         </span>
         <span class="pick-tx">
-          <strong>发任意文件</strong>
+          <strong>任意文件</strong>
           <span>不限大小高速传</span>
         </span>
         <input id="pick-file" type="file" multiple />
@@ -1269,12 +1280,14 @@ async function handleFiles(fileList) {
   } finally {
     uploading = false;
     setTimeout(() => $("upload-bar").classList.remove("show"), 450);
+    $("pick-camera").value = "";
     $("pick-media").value = "";
     $("pick-file").value = "";
     $("pick-quick").value = "";
   }
 }
 
+$("pick-camera").addEventListener("change", (e) => handleFiles(e.target.files));
 $("pick-media").addEventListener("change", (e) => handleFiles(e.target.files));
 $("pick-file").addEventListener("change", (e) => handleFiles(e.target.files));
 $("pick-quick").addEventListener("change", (e) => handleFiles(e.target.files));

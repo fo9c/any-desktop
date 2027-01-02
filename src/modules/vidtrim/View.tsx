@@ -10,6 +10,7 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
   Film,
   FolderOpen,
   Loader2,
@@ -17,6 +18,7 @@ import {
   Play,
   RotateCcw,
   Scissors,
+  Sparkles,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -37,6 +39,8 @@ export const isVideo = (p: string) => VIDEO_EXTS.includes(p.split(".").pop()?.to
 
 type TrimMode = "fast" | "accurate" | "gif";
 type AudioOpt = "keep" | "mute";
+type GifFps = "10" | "15" | "20" | "24";
+type GifWidth = "480" | "640" | "720" | "0";
 
 interface EngineStatus {
   native_apple: boolean;
@@ -70,6 +74,8 @@ let cachedStart = 0;
 let cachedEnd = 0;
 let cachedMode: TrimMode = "fast";
 let cachedAudio: AudioOpt = "keep";
+let cachedGifFps: GifFps = "15";
+let cachedGifWidth: GifWidth = "720";
 
 export function clearVidtrimCache(): void {
   cachedVideo = null;
@@ -95,7 +101,7 @@ function fmtDur(sec: number): string {
 const MODE_HINT: Record<TrimMode, string> = {
   fast: "不重新编码，画质 100% 原样无损、几乎秒出（按最近关键帧切割）",
   accurate: "重新编码精准切割到 0.1 秒，起止点丝毫不差",
-  gif: "将选中片段转为循环动图（建议 15 秒以内，上限 20 秒）",
+  gif: "将选中片段转为高清循环 GIF，可自定义帧率与宽度（最长 20 秒）",
 };
 
 export default function VidtrimView({
@@ -118,8 +124,11 @@ export default function VidtrimView({
 
   const [mode, setMode] = useState<TrimMode>(cachedMode);
   const [audio, setAudio] = useState<AudioOpt>(cachedAudio);
+  const [gifFps, setGifFps] = useState<GifFps>(cachedGifFps);
+  const [gifWidth, setGifWidth] = useState<GifWidth>(cachedGifWidth);
+  const [previewGif, setPreviewGif] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [working, setWorking] = useState<"save" | "copy" | null>(null);
+  const [working, setWorking] = useState<"save" | "copy" | "preview" | null>(null);
   const [out, setOut] = useState<TrimOut | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [copied, flashCopied] = useFlash();
@@ -147,7 +156,9 @@ export default function VidtrimView({
     cachedEnd = end;
     cachedMode = mode;
     cachedAudio = audio;
-  }, [video, start, end, mode, audio]);
+    cachedGifFps = gifFps;
+    cachedGifWidth = gifWidth;
+  }, [video, start, end, mode, audio, gifFps, gifWidth]);
 
   useEffect(() => {
     invoke<EngineStatus>("vidtrim_engine_status")
@@ -171,6 +182,7 @@ export default function VidtrimView({
   const invalidateOut = useCallback(() => {
     setOut(null);
     setSaved(null);
+    setPreviewGif(false);
   }, []);
 
   const openVideo = useCallback(async (path: string, name?: string) => {
@@ -440,9 +452,30 @@ export default function VidtrimView({
       endSec: end,
       mode,
       mute: mode === "gif" ? true : audio === "mute",
+      gifFps: mode === "gif" ? Number(gifFps) : null,
+      gifWidth: mode === "gif" ? Number(gifWidth) : null,
     });
     setOut(r);
     return r;
+  }
+
+  async function generateGifPreview() {
+    if (!video || working || mode !== "gif") return;
+    if (out && out.format === "GIF") {
+      setPreviewGif((v) => !v);
+      return;
+    }
+    setWorking("preview");
+    setErr("");
+    try {
+      if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
+      await ensureExported();
+      setPreviewGif(true);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setWorking(null);
+    }
   }
 
   async function exportAndSave() {
@@ -530,8 +563,18 @@ export default function VidtrimView({
         working={working === "copy"}
         icon={working === "copy" ? <Loader2 size={15} className="animate-spin" /> : copied ? <Check size={15} /> : <Copy size={15} />}
       >
-        {working === "copy" ? "正在导出…" : copied ? "已复制片段" : "复制到剪贴板"}
+        {working === "copy" ? "正在导出…" : copied ? (mode === "gif" ? "已复制 GIF" : "已复制片段") : mode === "gif" ? "复制 GIF" : "复制到剪贴板"}
       </RailButton>
+      {mode === "gif" && (
+        <RailButton
+          onClick={() => void generateGifPreview()}
+          disabled={!video || loading || !!working || winNeedsEngine}
+          working={working === "preview"}
+          icon={working === "preview" ? <Loader2 size={15} className="animate-spin" /> : previewGif ? <Film size={15} /> : <Eye size={15} />}
+        >
+          {working === "preview" ? "正在生成 GIF…" : previewGif ? "返回视频画面" : out?.format === "GIF" ? "查看 GIF 预览" : "生成 GIF 预览"}
+        </RailButton>
+      )}
       {err && (
         <div className="col-span-2 text-body" style={{ color: "var(--fail)" }}>
           {err}
@@ -574,27 +617,69 @@ export default function VidtrimView({
             invalidateOut();
           }}
         />
-        <span className="text-body text-text-2" style={{ opacity: mode === "gif" ? 0.4 : 1 }}>
-          声音
-        </span>
-        <div className="transition-opacity duration-200" style={{ opacity: mode === "gif" ? 0.4 : 1, pointerEvents: mode === "gif" ? "none" : "auto" }}>
-          <Segmented
-            size="sm"
-            stretch
-            items={[
-              { value: "keep" as AudioOpt, label: "保留原声" },
-              { value: "mute" as AudioOpt, label: "静音" },
-            ]}
-            value={audio}
-            onChange={(v) => {
-              setAudio(v);
-              invalidateOut();
-            }}
-          />
-        </div>
+        {mode === "gif" ? (
+          <>
+            <span className="text-body text-text-2">帧率</span>
+            <Segmented
+              size="sm"
+              stretch
+              items={[
+                { value: "10" as GifFps, label: "10" },
+                { value: "15" as GifFps, label: "15" },
+                { value: "20" as GifFps, label: "20" },
+                { value: "24" as GifFps, label: "24" },
+              ]}
+              value={gifFps}
+              onChange={(v) => {
+                setGifFps(v);
+                invalidateOut();
+              }}
+            />
+            <span className="text-body text-text-2">宽度</span>
+            <Segmented
+              size="sm"
+              stretch
+              items={[
+                { value: "480" as GifWidth, label: "480" },
+                { value: "640" as GifWidth, label: "640" },
+                { value: "720" as GifWidth, label: "720" },
+                { value: "0" as GifWidth, label: "原宽" },
+              ]}
+              value={gifWidth}
+              onChange={(v) => {
+                setGifWidth(v);
+                invalidateOut();
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <span className="text-body text-text-2">声音</span>
+            <Segmented
+              size="sm"
+              stretch
+              items={[
+                { value: "keep" as AudioOpt, label: "保留原声" },
+                { value: "mute" as AudioOpt, label: "静音" },
+              ]}
+              value={audio}
+              onChange={(v) => {
+                setAudio(v);
+                invalidateOut();
+              }}
+            />
+          </>
+        )}
       </div>
 
-      <div className="text-[12px] leading-[18px] text-text-3">{MODE_HINT[mode]}</div>
+      <div className="text-[12px] leading-[18px] text-text-3">
+        {MODE_HINT[mode]}
+        {mode === "gif" && clipDur > 20 && (
+          <span className="ml-[4px]" style={{ color: "var(--warn)" }}>
+            （当前已选 {fmtDur(clipDur)}，导出将自动截取前 20 秒）
+          </span>
+        )}
+      </div>
 
       {video && (
         <div className="flex items-center justify-between gap-2 pt-[2px]">
@@ -678,60 +763,92 @@ export default function VidtrimView({
             </div>
           ) : (
             <div>
-              {/* 影院预览画布 */}
+              {/* 影院预览画布（支持视频时间轴画面与生成的 GIF 动图实时切换预览） */}
               <div className="vt-stage">
-                <video
-                  ref={videoRef}
-                  src={fileSrc(video.src)}
-                  className="vt-video"
-                  playsInline
-                  muted={previewMuted}
-                  preload="auto"
-                  onClick={togglePlay}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onEnded={() => setPlaying(false)}
-                  onLoadedMetadata={(e) => {
-                    const el = e.currentTarget;
-                    if (Number.isFinite(el.duration) && el.duration > 0 && (!duration || Math.abs(el.duration - duration) > 0.5)) {
-                      setDuration(el.duration);
-                      if (end <= 0 || end > el.duration) setEnd(el.duration);
-                    }
-                    if (!video.width && el.videoWidth > 0) {
-                      setVideo((v) => (v ? { ...v, width: el.videoWidth, height: el.videoHeight } : v));
-                    }
-                  }}
-                />
-
-                {!playing && (
-                  <div className="vt-center-play">
-                    <div className="vt-center-play-badge">
-                      <Play size={22} fill="currentColor" style={{ marginLeft: 2 }} />
+                {previewGif && out?.format === "GIF" ? (
+                  <>
+                    <img
+                      src={fileSrc(out.out)}
+                      alt="GIF 预览"
+                      draggable={false}
+                      className="vt-video"
+                      style={{ cursor: "default" }}
+                    />
+                    <div className="vt-hud">
+                      <div className="vt-hud-pill">
+                        <Sparkles size={13} />
+                        <span className="font-mono tabular-nums">
+                          GIF 预览 · {gifFps}fps · {gifWidth !== "0" ? `${gifWidth}px` : "原宽"} · {formatBytes(out.bytes)}
+                        </span>
+                      </div>
+                      <div className="vt-hud-pill">
+                        <button
+                          type="button"
+                          className="vt-hud-btn px-[6px] text-[11.5px]"
+                          style={{ width: "auto" }}
+                          onClick={() => setPreviewGif(false)}
+                        >
+                          返回视频
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  </>
+                ) : (
+                  <>
+                    <video
+                      ref={videoRef}
+                      src={fileSrc(video.src)}
+                      className="vt-video"
+                      playsInline
+                      muted={previewMuted}
+                      preload="auto"
+                      onClick={togglePlay}
+                      onPlay={() => setPlaying(true)}
+                      onPause={() => setPlaying(false)}
+                      onEnded={() => setPlaying(false)}
+                      onLoadedMetadata={(e) => {
+                        const el = e.currentTarget;
+                        if (Number.isFinite(el.duration) && el.duration > 0 && (!duration || Math.abs(el.duration - duration) > 0.5)) {
+                          setDuration(el.duration);
+                          if (end <= 0 || end > el.duration) setEnd(el.duration);
+                        }
+                        if (!video.width && el.videoWidth > 0) {
+                          setVideo((v) => (v ? { ...v, width: el.videoWidth, height: el.videoHeight } : v));
+                        }
+                      }}
+                    />
+
+                    {!playing && (
+                      <div className="vt-center-play">
+                        <div className="vt-center-play-badge">
+                          <Play size={22} fill="currentColor" style={{ marginLeft: 2 }} />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="vt-hud">
+                      <div className="vt-hud-pill">
+                        <button type="button" className="vt-hud-btn" onClick={togglePlay} aria-label={playing ? "暂停" : "播放"}>
+                          {playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+                        </button>
+                        <span className="font-mono tabular-nums">
+                          {fmtTime(curTime)} <span className="opacity-55">/ {fmtTime(duration)}</span>
+                        </span>
+                      </div>
+
+                      <div className="vt-hud-pill">
+                        <button
+                          type="button"
+                          className="vt-hud-btn"
+                          onClick={() => setPreviewMuted((m) => !m)}
+                          title={previewMuted ? "取消静音" : "预览静音"}
+                        >
+                          {previewMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                        </button>
+                      </div>
+                    </div>
+                  </>
                 )}
-
-                <div className="vt-hud">
-                  <div className="vt-hud-pill">
-                    <button type="button" className="vt-hud-btn" onClick={togglePlay} aria-label={playing ? "暂停" : "播放"}>
-                      {playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
-                    </button>
-                    <span className="font-mono tabular-nums">
-                      {fmtTime(curTime)} <span className="opacity-55">/ {fmtTime(duration)}</span>
-                    </span>
-                  </div>
-
-                  <div className="vt-hud-pill">
-                    <button
-                      type="button"
-                      className="vt-hud-btn"
-                      onClick={() => setPreviewMuted((m) => !m)}
-                      title={previewMuted ? "取消静音" : "预览静音"}
-                    >
-                      {previewMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                    </button>
-                  </div>
-                </div>
 
                 <AnimatePresence>
                   {dragOver && (

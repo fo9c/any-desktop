@@ -185,9 +185,9 @@ pub fn trim_mp4(src: &Path, dest: &Path, start_sec: f64, end_sec: f64, accurate:
     fs::rename(&part, dest).map_err(|e| e.to_string())
 }
 
-/// 将指定区间剪辑并导出为循环 GIF（自动限制时长与尺寸，兼顾清晰度与分享体积）
+/// 将指定区间剪辑并导出为循环 GIF（支持自定义帧率与目标宽度，兼顾竖屏与横屏比例）
 #[allow(deprecated)]
-pub fn trim_gif(src: &Path, dest: &Path, start_sec: f64, end_sec: f64) -> Result<(), String> {
+pub fn trim_gif(src: &Path, dest: &Path, start_sec: f64, end_sec: f64, gif_fps: u32, gif_width: u32) -> Result<(), String> {
     let clip_len = (end_sec - start_sec).clamp(0.1, 20.0);
     let part = dest.with_extension("part.gif");
     let _ = fs::remove_file(&part);
@@ -200,14 +200,33 @@ pub fn trim_gif(src: &Path, dest: &Path, start_sec: f64, end_sec: f64) -> Result
             .and_then(|tracks| tracks.firstObject())
             .map(|t| t.nominalFrameRate() as f64)
             .filter(|f| f.is_finite() && *f > 0.0)
-            .unwrap_or(18.0);
-        let fps = src_fps.min(18.0);
-        let n = ((clip_len * fps).round() as usize).clamp(2, 300);
+            .unwrap_or(24.0);
+        let target_fps = (gif_fps.clamp(6, 24) as f64).min(src_fps.max(6.0));
+        let n = ((clip_len * target_fps).round() as usize).clamp(2, 480);
         let step = clip_len / n as f64;
 
         let gen = AVAssetImageGenerator::assetImageGeneratorWithAsset(&asset);
         gen.setAppliesPreferredTrackTransform(true);
-        gen.setMaximumSize(CGSize::new(720.0, 720.0));
+        if gif_width > 0 {
+            let max_w = gif_width.clamp(240, 1920) as f64;
+            // 按目标宽度等比缩放：竖屏视频也能精确保持目标宽（高度不提前被锁成 720）
+            let mut max_h = max_w * 3.0;
+            let probe_gen = AVAssetImageGenerator::assetImageGeneratorWithAsset(&asset);
+            probe_gen.setAppliesPreferredTrackTransform(true);
+            if let Ok(first) = probe_gen.copyCGImageAtTime_actualTime_error(CMTime::with_seconds(start_sec.max(0.0), 600), std::ptr::null_mut()) {
+                let iw = CGImage::width(Some(&first)) as f64;
+                let ih = CGImage::height(Some(&first)) as f64;
+                if iw > 0.0 && ih > 0.0 {
+                    let scale = (max_w / iw).min(1.0);
+                    max_h = (ih * scale).ceil().max(1.0);
+                    gen.setMaximumSize(CGSize::new((iw * scale).ceil().max(1.0), max_h));
+                } else {
+                    gen.setMaximumSize(CGSize::new(max_w, max_h));
+                }
+            } else {
+                gen.setMaximumSize(CGSize::new(max_w, max_h));
+            }
+        }
         gen.setRequestedTimeToleranceBefore(kCMTimeZero);
         gen.setRequestedTimeToleranceAfter(kCMTimeZero);
 
@@ -220,7 +239,7 @@ pub fn trim_gif(src: &Path, dest: &Path, start_sec: f64, end_sec: f64) -> Result
         let file_props = dict(&[kCGImagePropertyGIFDictionary], &[&file_gif]);
         dst.set_properties(Some(file_props.as_opaque()));
 
-        let delay = CFNumber::new_f64(step.max(0.04));
+        let delay = CFNumber::new_f64(step.max(0.03));
         let frame_gif = dict(&[kCGImagePropertyGIFDelayTime, kCGImagePropertyGIFUnclampedDelayTime], &[&delay, &delay]);
         let frame_props = dict(&[kCGImagePropertyGIFDictionary], &[&frame_gif]);
 
