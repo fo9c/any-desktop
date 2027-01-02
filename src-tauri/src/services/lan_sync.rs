@@ -185,6 +185,28 @@ pub fn derive_session_key(secret: &X25519Secret, peer_pub: [u8; 32], pk_a: &str,
     h.finalize().into()
 }
 
+pub fn encrypt_raw(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, String> {
+    let cipher = ChaCha20Poly1305::new(key.into());
+    let nonce_bytes = random_bytes::<12>();
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let mut ct = cipher.encrypt(nonce, plain).map_err(|_| "加密失败".to_string())?;
+    let mut out = Vec::with_capacity(12 + ct.len());
+    out.extend_from_slice(&nonce_bytes);
+    out.append(&mut ct);
+    Ok(out)
+}
+
+pub fn decrypt_raw(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>, String> {
+    if data.len() < 12 + 16 {
+        return Err("密文长度无效".into());
+    }
+    let cipher = ChaCha20Poly1305::new(key.into());
+    let nonce = Nonce::from_slice(&data[..12]);
+    cipher
+        .decrypt(nonce, &data[12..])
+        .map_err(|_| "解密失败或数据被篡改".to_string())
+}
+
 pub fn encrypt_bundle(key: &[u8; 32], bundle: &SyncBundle) -> Result<Vec<u8>, String> {
     let plain = serde_json::to_vec(bundle).map_err(|e| format!("序列化同步数据失败：{e}"))?;
     let cipher = ChaCha20Poly1305::new(key.into());

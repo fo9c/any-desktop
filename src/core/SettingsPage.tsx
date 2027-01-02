@@ -7,6 +7,7 @@ import {
   Archive,
   ArrowLeftRight,
   CheckCircle2,
+  Clipboard,
   Cpu,
   Download,
   FolderOpen,
@@ -559,6 +560,32 @@ function SyncTab({ onFlash }: { onFlash: (kind: ToastMsg["kind"], text: string) 
               </div>
             </div>
             <span className={`lan-switch ${state.config.auto_sync_trusted ? "on" : ""}`} />
+          </button>
+
+          <button
+            type="button"
+            className="set-row clickable"
+            onClick={() => void saveConfig({ sync_clipboard: !(state.config.sync_clipboard ?? true) })}
+          >
+            <div className="set-row-left">
+              <div className="set-icon-badge blue">
+                <Clipboard size={15} />
+              </div>
+              <div style={{ textAlign: "left" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="set-row-title">跨端通用剪贴板</span>
+                  {state.last_clip && (state.config.sync_clipboard ?? true) && (
+                    <span className="set-status-pill ok">
+                      {state.last_clip.direction === "receive" ? `收到自 ${state.last_clip.peer_name}` : `已同步至 ${state.last_clip.peer_name}`} · {formatAgo(state.last_clip.ts)}
+                    </span>
+                  )}
+                </div>
+                <div className="set-row-sub">
+                  Mac 与 Windows 自动同步复制的文字、网址与截图（不同步文件）；对方后打开软件时也会自动补齐最新剪贴板
+                </div>
+              </div>
+            </div>
+            <span className={`lan-switch ${(state.config.sync_clipboard ?? true) ? "on" : ""}`} />
           </button>
 
           <button

@@ -14,6 +14,7 @@ pub mod http;
 pub mod lan;
 pub mod lan_sync;
 pub mod lan_web;
+pub mod universal_clip;
 pub mod license;
 pub mod media_compat;
 pub mod modules;

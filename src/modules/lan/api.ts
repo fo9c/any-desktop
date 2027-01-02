@@ -23,6 +23,15 @@ export interface LanConfig {
   sync_ledger: boolean;
   sync_subs: boolean;
   sync_config: boolean;
+  sync_clipboard?: boolean;
+}
+
+export interface ClipSyncInfo {
+  direction: "send" | "receive";
+  kind: "text" | "image";
+  preview: string;
+  peer_name: string;
+  ts: number;
 }
 
 export interface SyncSummary {
@@ -102,6 +111,7 @@ export interface LanStateView {
   pending_pairs: PairRequestView[];
   transfers: TransferView[];
   last_sync?: SyncSummary | null;
+  last_clip?: ClipSyncInfo | null;
   mobile?: MobileSessionView;
 }
 
@@ -117,6 +127,7 @@ export const lanApi = {
       syncLedger: config.sync_ledger,
       syncSubs: config.sync_subs,
       syncConfig: config.sync_config,
+      syncClipboard: config.sync_clipboard,
     }),
   probeAddr: (addr: string) => invoke<PeerView>("lan_probe_addr", { addr }),
   reconnectAll: () => invoke<number>("lan_reconnect_all"),

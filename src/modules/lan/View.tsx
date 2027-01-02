@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeftRight,
   Check,
+  Clipboard,
   Laptop,
   Link2,
   Monitor,
@@ -237,6 +238,21 @@ export default function LanHubView({ module }: { module: ModuleDef }) {
                       <Wifi size={11} />
                       自动重连
                     </span>
+                    {state && (
+                      <button
+                        type="button"
+                        title="跨端通用剪贴板：Mac 与 Windows 自动同步复制的文字/网址与截图（不同步文件）"
+                        onClick={() => void saveConfig({ sync_clipboard: !(state.config.sync_clipboard ?? true) })}
+                        className="lan-sync-badge"
+                        style={{
+                          cursor: "pointer",
+                          opacity: (state.config.sync_clipboard ?? true) ? 1 : 0.55,
+                        }}
+                      >
+                        <Clipboard size={11} />
+                        {(state.config.sync_clipboard ?? true) ? "通用剪贴板" : "剪贴板已关"}
+                      </button>
+                    )}
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 3, fontFamily: "var(--font-mono)" }}>
                     {osLabel(state?.self_info.os ?? "macos")} · 端口 {state?.self_info.port || 45822} · 指纹{" "}

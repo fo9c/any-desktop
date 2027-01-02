@@ -25,6 +25,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use super::accounts::restrict;
 use super::lan_sync::{self, SyncScopes, SyncSummary};
 use super::storage::{self, now_ms, Db, Paths};
+use super::universal_clip;
 
 const DISCOVERY_PORT: u16 = 45821;
 const DISCOVERY_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 42, 99);
@@ -38,6 +39,10 @@ const CHUNK_SIZE: usize = 512 * 1024;
 const MAX_TRANSFERS: usize = 100;
 const MAX_PREVIEW_BYTES: u64 = 15 * 1024 * 1024;
 const MAX_PREVIEWS: usize = 30;
+/// 跨端通用剪贴板后开软件补齐有效期（15 分钟内的新剪贴板会在对方上线时自动同步过去）
+const CLIP_CATCHUP_TTL_MS: i64 = 15 * 60 * 1000;
+/// 加密后的剪贴板包体上限（12MB PNG Base64 + JSON + 加密头）
+const MAX_CLIP_WIRE_BYTES: usize = 20 * 1024 * 1024;
 
 pub(crate) fn is_image_name(name: &str) -> bool {
     matches!(
@@ -338,6 +343,8 @@ pub struct LanConfig {
     pub sync_subs: bool,
     #[serde(default = "default_true")]
     pub sync_config: bool,
+    #[serde(default = "default_true")]
+    pub sync_clipboard: bool,
 }
 
 impl Default for LanConfig {
@@ -351,6 +358,7 @@ impl Default for LanConfig {
             sync_ledger: true,
             sync_subs: true,
             sync_config: true,
+            sync_clipboard: true,
         }
     }
 }
@@ -457,6 +465,15 @@ pub struct TransferView {
     pub ts: i64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ClipSyncInfo {
+    pub direction: String, // "send" | "receive"
+    pub kind: String,      // "text" | "image"
+    pub preview: String,
+    pub peer_name: String,
+    pub ts: i64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct LanStateView {
     pub self_info: SelfInfo,
@@ -465,6 +482,7 @@ pub struct LanStateView {
     pub pending_pairs: Vec<PairRequestView>,
     pub transfers: Vec<TransferView>,
     pub last_sync: Option<SyncSummary>,
+    pub last_clip: Option<ClipSyncInfo>,
     pub mobile: super::lan_web::MobileSessionView,
 }
 
@@ -573,6 +591,24 @@ struct QueuedTransfer {
     ts: i64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ClipWirePayload {
+    kind: String, // "text" | "image"
+    hash: String,
+    ts: i64,
+    preview: String,
+    data_b64: String,
+}
+
+#[derive(Clone, Debug)]
+struct StoredClip {
+    kind: String,
+    hash: String,
+    ts: i64,
+    preview: String,
+    data: Vec<u8>,
+}
+
 // ---------- 内部运行时状态 ----------
 
 struct SeenPeer {
@@ -605,6 +641,18 @@ struct Inner {
     outbox_inflight: HashSet<String>,
     /// 按目标设备串行化队列发送，保证严格 FIFO 顺序且不并发乱序
     outbox_peer_busy: HashSet<String>,
+    /// 通用剪贴板：本机最新待同步/可补齐的文字或图片（仅内存，绝不落盘、不同步文件）
+    latest_local_clip: Option<StoredClip>,
+    /// 已把哪个 hash 发给过哪个对端，避免重复推送
+    clip_sent_to: HashMap<String, String>,
+    /// 最近一次写入本机系统剪贴板的远端 hash（防回环）
+    last_applied_clip_hash: String,
+    last_applied_clip_ts: i64,
+    /// 最近一次由 Any 写入本机剪贴板后的系统序列号（监视器直接跳过该次变更）
+    last_applied_clip_seq: u64,
+    /// 最近一次从各对端拉取到的远端 hash，避免重复拉取
+    clip_pulled_from: HashMap<String, String>,
+    last_clip: Option<ClipSyncInfo>,
 }
 
 impl Default for Inner {
@@ -628,6 +676,13 @@ impl Default for Inner {
             outbox: Vec::new(),
             outbox_inflight: HashSet::new(),
             outbox_peer_busy: HashSet::new(),
+            latest_local_clip: None,
+            clip_sent_to: HashMap::new(),
+            last_applied_clip_hash: String::new(),
+            last_applied_clip_ts: 0,
+            last_applied_clip_seq: 0,
+            clip_pulled_from: HashMap::new(),
+            last_clip: None,
         }
     }
 }
@@ -993,6 +1048,7 @@ fn build_state_view(inner: &Inner) -> LanStateView {
         pending_pairs,
         transfers: inner.transfers.clone(),
         last_sync: inner.last_sync.clone(),
+        last_clip: inner.last_clip.clone(),
         mobile,
     }
 }
@@ -1279,6 +1335,13 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         let lan_pull = lan_tcp.clone();
         tauri::async_runtime::spawn(async move {
             run_outbox_and_reverse_pull(app_pull, lan_pull).await;
+        });
+
+        // 启动无感通用剪贴板监听任务（仅文字/网址与截图，O(1) 序号检测零负担）
+        let app_clip = app_tcp.clone();
+        let lan_clip = lan_tcp.clone();
+        tauri::async_runtime::spawn(async move {
+            run_universal_clipboard_watcher(app_clip, lan_clip).await;
         });
 
         loop {
@@ -1912,6 +1975,156 @@ async fn handle_connection<R: Runtime>(app: AppHandle<R>, lan: LanState, stream:
             }
             Ok(())
         }
+        "clip_push" => {
+            let trusted_info = {
+                let inner = lan.0.lock().unwrap();
+                inner.trusted.get(&hdr.device_id).map(|p| {
+                    (
+                        p.pubkey_hex.clone(),
+                        p.name.clone(),
+                        inner.config.enabled && inner.config.sync_clipboard,
+                    )
+                })
+            };
+            let Some((trusted_pk, peer_name, clip_enabled)) = trusted_info else {
+                let reply = WireReply { ok: false, accepted: false, message: "仅已配对设备支持通用剪贴板".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+            let sig_msg = format!("clip_push:{}:{}", hdr.device_id, hdr.eph_pub);
+            if hdr.pubkey != trusted_pk || !verify_signature(&trusted_pk, &sig_msg, &hdr.sig) {
+                let reply = WireReply { ok: false, accepted: false, message: "剪贴板同步签名校验失败".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            record_peer_seen(&app, &lan, hdr.device_id.clone(), hdr.name.clone(), hdr.os.clone(), hdr.pubkey.clone(), peer_ip.clone(), hdr.port);
+            if !clip_enabled {
+                let reply = WireReply { ok: true, accepted: false, message: "disabled".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            let Ok(peer_eph_arr): Result<[u8; 32], _> = hex_decode(&hdr.eph_pub).and_then(|v| v.try_into().map_err(|_| String::new())) else {
+                let reply = WireReply { ok: false, accepted: false, message: "会话公钥无效".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+
+            let (my_eph_sec, my_eph_pub) = lan_sync::new_ephemeral_keypair();
+            let my_eph_hex = hex_encode(&my_eph_pub);
+            let key = id.signing_key()?;
+            let reply_sig = sign_message(&key, &format!("clip_push_reply:{}:{my_eph_hex}:{}", id.device_id, hdr.eph_pub));
+            let session_key = lan_sync::derive_session_key(&my_eph_sec, peer_eph_arr, &id.pubkey_hex, &trusted_pk);
+
+            let reply = WireReply {
+                ok: true,
+                accepted: true,
+                device_id: id.device_id,
+                name: self_name,
+                os: current_os().into(),
+                port: self_port,
+                pubkey: id.pubkey_hex,
+                sig: reply_sig,
+                eph_pub: my_eph_hex,
+                message: "ready".into(),
+            };
+            write_json_line(reader.get_mut(), &reply).await?;
+
+            let ct = read_framed_bytes(&mut reader, MAX_CLIP_WIRE_BYTES).await?;
+            let plain = lan_sync::decrypt_raw(&session_key, &ct)?;
+            let payload: ClipWirePayload = serde_json::from_slice(&plain).map_err(|e| format!("剪贴板载荷解析失败：{e}"))?;
+            let _ = apply_incoming_clip(&app, &lan, &hdr.device_id, &peer_name, payload).await;
+            let ack = WireReply { ok: true, accepted: true, message: "ok".into(), ..empty_reply() };
+            write_json_line(reader.get_mut(), &ack).await
+        }
+        "clip_pull" => {
+            let pull_info = {
+                let inner = lan.0.lock().unwrap();
+                inner.trusted.get(&hdr.device_id).map(|p| {
+                    let now = now_ms();
+                    let cand = inner.latest_local_clip.as_ref().and_then(|c| {
+                        let fresh = now - c.ts <= CLIP_CATCHUP_TTL_MS;
+                        let unseen = hdr.sha256 != c.hash
+                            && inner.clip_sent_to.get(&hdr.device_id).map(|h| h != &c.hash).unwrap_or(true);
+                        if fresh && unseen {
+                            Some(c.clone())
+                        } else {
+                            None
+                        }
+                    });
+                    (p.pubkey_hex.clone(), inner.config.enabled && inner.config.sync_clipboard, cand)
+                })
+            };
+            let Some((trusted_pk, clip_enabled, candidate)) = pull_info else {
+                let reply = WireReply { ok: false, accepted: false, message: "仅已配对设备可拉取剪贴板".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+            let sig_msg = format!("clip_pull:{}:{}", hdr.device_id, hdr.eph_pub);
+            if hdr.pubkey != trusted_pk || !verify_signature(&trusted_pk, &sig_msg, &hdr.sig) {
+                let reply = WireReply { ok: false, accepted: false, message: "剪贴板拉取签名校验失败".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            }
+            record_peer_seen(&app, &lan, hdr.device_id.clone(), hdr.name.clone(), hdr.os.clone(), hdr.pubkey.clone(), peer_ip.clone(), hdr.port);
+
+            let Some(clip) = (if clip_enabled { candidate } else { None }) else {
+                let reply = WireReply {
+                    ok: true,
+                    accepted: true,
+                    device_id: id.device_id,
+                    name: self_name,
+                    os: current_os().into(),
+                    port: self_port,
+                    pubkey: id.pubkey_hex,
+                    message: "none".into(),
+                    ..empty_reply()
+                };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+            let Ok(peer_eph_arr): Result<[u8; 32], _> = hex_decode(&hdr.eph_pub).and_then(|v| v.try_into().map_err(|_| String::new())) else {
+                let reply = WireReply { ok: false, accepted: false, message: "会话公钥无效".into(), ..empty_reply() };
+                return write_json_line(reader.get_mut(), &reply).await;
+            };
+
+            let (my_eph_sec, my_eph_pub) = lan_sync::new_ephemeral_keypair();
+            let my_eph_hex = hex_encode(&my_eph_pub);
+            let key = id.signing_key()?;
+            let reply_sig = sign_message(&key, &format!("clip_pull_reply:{}:{my_eph_hex}:{}", id.device_id, hdr.eph_pub));
+            let session_key = lan_sync::derive_session_key(&my_eph_sec, peer_eph_arr, &id.pubkey_hex, &trusted_pk);
+
+            let wire = ClipWirePayload {
+                kind: clip.kind.clone(),
+                hash: clip.hash.clone(),
+                ts: clip.ts,
+                preview: clip.preview.clone(),
+                data_b64: B64.encode(&clip.data),
+            };
+            let plain = serde_json::to_vec(&wire).map_err(|e| e.to_string())?;
+            let ct = lan_sync::encrypt_raw(&session_key, &plain)?;
+
+            let reply = WireReply {
+                ok: true,
+                accepted: true,
+                device_id: id.device_id,
+                name: self_name,
+                os: current_os().into(),
+                port: self_port,
+                pubkey: id.pubkey_hex,
+                sig: reply_sig,
+                eph_pub: my_eph_hex,
+                message: "clip".into(),
+            };
+            write_json_line(reader.get_mut(), &reply).await?;
+            write_framed_bytes(reader.get_mut(), &ct).await?;
+            let _ = tokio::time::timeout(Duration::from_secs(5), read_json_line::<_, WireReply>(&mut reader)).await;
+            {
+                let mut inner = lan.0.lock().unwrap();
+                inner.clip_sent_to.insert(hdr.device_id.clone(), clip.hash);
+                inner.last_clip = Some(ClipSyncInfo {
+                    direction: "send".into(),
+                    kind: clip.kind,
+                    preview: clip.preview,
+                    peer_name: hdr.name,
+                    ts: now_ms(),
+                });
+            }
+            emit_peers(&app);
+            Ok(())
+        }
         _ => {
             let reply = WireReply { ok: false, accepted: false, message: "未知操作".into(), ..empty_reply() };
             write_json_line(reader.get_mut(), &reply).await
@@ -2013,6 +2226,7 @@ pub fn lan_update_config(
     sync_ledger: Option<bool>,
     sync_subs: Option<bool>,
     sync_config: Option<bool>,
+    sync_clipboard: Option<bool>,
 ) -> LanStateView {
     let view = {
         let mut inner = lan.0.lock().unwrap();
@@ -2027,6 +2241,7 @@ pub fn lan_update_config(
             sync_ledger: sync_ledger.unwrap_or(prev.sync_ledger),
             sync_subs: sync_subs.unwrap_or(prev.sync_subs),
             sync_config: sync_config.unwrap_or(prev.sync_config),
+            sync_clipboard: sync_clipboard.unwrap_or(prev.sync_clipboard),
         };
         save_config(&paths, &inner.config);
         build_state_view(&inner)
@@ -3596,20 +3811,20 @@ async fn pull_outbox_from_peer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, p
     }
 }
 
-/// 后台轻量化循环：每 3 秒从已信任设备反向拉取待发队列（单向通也能 3 秒内送达），每 9 秒顺向重试本机待发队列
+/// 后台轻量化循环：每 3 秒从已信任设备反向拉取待发队列与通用剪贴板补齐，并顺向重试待发队列与未送达剪贴板
 async fn run_outbox_and_reverse_pull<R: Runtime>(app: AppHandle<R>, lan: LanState) {
     tokio::time::sleep(Duration::from_millis(800)).await;
     let mut tick: u64 = 0;
     loop {
         tick = tick.wrapping_add(1);
-        let (enabled, pull_targets, flush_targets) = {
+        let (enabled, clip_enabled, pull_targets, flush_targets, clip_catchup) = {
             let inner = lan.0.lock().unwrap();
             let now = now_ms();
             let mut pulls = Vec::new();
             for t in inner.trusted.values() {
                 let recently_seen = now - t.last_seen_ts <= 300_000;
-                // 最近 5 分钟活跃过的设备每 3 秒拉一次，其余离线设备每 12 秒拉一次
-                if recently_seen || tick % 4 == 0 {
+                // 启动首轮立刻拉取一次（对方先复制、本机刚打开软件时秒级补齐），之后活跃设备每 3 秒、其余每 12 秒
+                if tick == 1 || recently_seen || tick % 4 == 0 {
                     pulls.push(t.device_id.clone());
                 }
             }
@@ -3619,17 +3834,384 @@ async fn run_outbox_and_reverse_pull<R: Runtime>(app: AppHandle<R>, lan: LanStat
                     flushes.push(q.peer_id.clone());
                 }
             }
-            (inner.config.enabled, pulls, flushes)
+            let mut clip_pending: Vec<(String, StoredClip)> = Vec::new();
+            if inner.config.enabled && inner.config.sync_clipboard {
+                if let Some(ref c) = inner.latest_local_clip {
+                    if now - c.ts <= CLIP_CATCHUP_TTL_MS {
+                        for pid in &pulls {
+                            if inner.clip_sent_to.get(pid).map(|h| h != &c.hash).unwrap_or(true) {
+                                clip_pending.push((pid.clone(), c.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+            (inner.config.enabled, inner.config.sync_clipboard, pulls, flushes, clip_pending)
         };
         if enabled {
-            for pid in pull_targets {
-                pull_outbox_from_peer(&app, &lan, &pid).await;
+            for pid in &pull_targets {
+                pull_outbox_from_peer(&app, &lan, pid).await;
+                if clip_enabled {
+                    pull_clip_from_peer(&app, &lan, pid).await;
+                }
+            }
+            for (pid, clip) in clip_catchup {
+                push_clip_to_peer(&app, &lan, &pid, &clip).await;
             }
             for pid in flush_targets {
                 flush_outbox_for_peer(&app, &lan, &pid).await;
             }
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+}
+
+/// 将远端同步过来的文字/图片直接写入本机剪贴板，带防回环去重
+async fn apply_incoming_clip<R: Runtime>(
+    app: &AppHandle<R>,
+    lan: &LanState,
+    peer_id: &str,
+    peer_name: &str,
+    payload: ClipWirePayload,
+) -> bool {
+    if payload.kind != "text" && payload.kind != "image" {
+        return false;
+    }
+    let Ok(bytes) = B64.decode(&payload.data_b64) else {
+        return false;
+    };
+    let actual_hash = universal_clip::clip_hash(&payload.kind, &bytes);
+    if !payload.hash.is_empty() && actual_hash != payload.hash {
+        return false;
+    }
+    {
+        let inner = lan.0.lock().unwrap();
+        if !inner.config.enabled || !inner.config.sync_clipboard {
+            return false;
+        }
+        if inner.last_applied_clip_hash == actual_hash {
+            return false;
+        }
+        if inner
+            .latest_local_clip
+            .as_ref()
+            .is_some_and(|c| c.hash == actual_hash)
+        {
+            return false;
+        }
+        // 避免更早的旧剪贴板覆盖本机更新的复制内容
+        if inner.last_applied_clip_ts > 0 && payload.ts + 2_000 < inner.last_applied_clip_ts {
+            return false;
+        }
+    }
+
+    let kind_clone = payload.kind.clone();
+    let bytes_clone = bytes.clone();
+    let apply_res = tauri::async_runtime::spawn_blocking(move || {
+        universal_clip::apply_remote_clipboard(&kind_clone, &bytes_clone)?;
+        Ok::<u64, String>(universal_clip::os_clipboard_seq())
+    })
+    .await;
+
+    let Ok(Ok(new_seq)) = apply_res else {
+        return false;
+    };
+
+    let info = ClipSyncInfo {
+        direction: "receive".into(),
+        kind: payload.kind,
+        preview: payload.preview,
+        peer_name: peer_name.to_string(),
+        ts: now_ms(),
+    };
+    {
+        let mut inner = lan.0.lock().unwrap();
+        inner.last_applied_clip_hash = actual_hash.clone();
+        inner.last_applied_clip_ts = payload.ts.max(now_ms());
+        inner.last_applied_clip_seq = new_seq;
+        inner.clip_pulled_from.insert(peer_id.to_string(), actual_hash);
+        inner.last_clip = Some(info.clone());
+    }
+    let _ = app.emit("lan-clip-synced", &info);
+    emit_peers(app);
+    true
+}
+
+/// 主动加密推送本机最新剪贴板到单个已信任对端
+async fn push_clip_to_peer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: &str, clip: &StoredClip) {
+    let Ok((eps, peer_name, trusted_pk, trusted)) = peer_candidate_endpoints(lan, peer_id) else {
+        return;
+    };
+    if !trusted || eps.is_empty() {
+        return;
+    }
+    let (id, self_name, self_port) = {
+        let inner = lan.0.lock().unwrap();
+        if !inner.config.enabled || !inner.config.sync_clipboard {
+            return;
+        }
+        let Some(id) = inner.identity.clone() else { return };
+        (id, inner.config.device_name.clone(), inner.port)
+    };
+    let (my_eph_sec, my_eph_pub) = lan_sync::new_ephemeral_keypair();
+    let my_eph_hex = hex_encode(&my_eph_pub);
+    let Ok(key) = id.signing_key() else { return };
+    let sig = sign_message(&key, &format!("clip_push:{}:{my_eph_hex}", id.device_id));
+
+    let Ok((stream, connected_ip, connected_port)) = connect_peer_stream(&eps).await else {
+        return;
+    };
+    let _ = stream.set_nodelay(true);
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
+    let hdr = WireHeader {
+        op: "clip_push".into(),
+        device_id: id.device_id.clone(),
+        target_device_id: peer_id.to_string(),
+        name: self_name,
+        os: current_os().into(),
+        port: self_port,
+        pubkey: id.pubkey_hex.clone(),
+        sig,
+        eph_pub: my_eph_hex.clone(),
+        ..empty_header()
+    };
+    if write_json_line(reader.get_mut(), &hdr).await.is_err() {
+        return;
+    }
+    let Ok(Ok(reply)) = tokio::time::timeout(Duration::from_secs(4), read_json_line::<_, WireReply>(&mut reader)).await else {
+        return;
+    };
+    if !reply.ok || !reply.accepted {
+        return;
+    }
+    if reply.pubkey != trusted_pk
+        || !verify_signature(
+            &trusted_pk,
+            &format!("clip_push_reply:{}:{}:{my_eph_hex}", reply.device_id, reply.eph_pub),
+            &reply.sig,
+        )
+    {
+        return;
+    }
+    let Ok(peer_eph_arr): Result<[u8; 32], _> = hex_decode(&reply.eph_pub).and_then(|v| v.try_into().map_err(|_| String::new())) else {
+        return;
+    };
+    let session_key = lan_sync::derive_session_key(&my_eph_sec, peer_eph_arr, &id.pubkey_hex, &trusted_pk);
+    let wire = ClipWirePayload {
+        kind: clip.kind.clone(),
+        hash: clip.hash.clone(),
+        ts: clip.ts,
+        preview: clip.preview.clone(),
+        data_b64: B64.encode(&clip.data),
+    };
+    let Ok(plain) = serde_json::to_vec(&wire) else { return };
+    let Ok(ct) = lan_sync::encrypt_raw(&session_key, &plain) else { return };
+    if write_framed_bytes(reader.get_mut(), &ct).await.is_err() {
+        return;
+    }
+    let Ok(Ok(ack)) = tokio::time::timeout(Duration::from_secs(5), read_json_line::<_, WireReply>(&mut reader)).await else {
+        return;
+    };
+    if ack.ok {
+        record_peer_seen(
+            app,
+            lan,
+            reply.device_id,
+            if reply.name.is_empty() { peer_name.clone() } else { reply.name },
+            reply.os,
+            reply.pubkey,
+            connected_ip,
+            if reply.port > 0 { reply.port } else { connected_port },
+        );
+        let info = ClipSyncInfo {
+            direction: "send".into(),
+            kind: clip.kind.clone(),
+            preview: clip.preview.clone(),
+            peer_name,
+            ts: now_ms(),
+        };
+        {
+            let mut inner = lan.0.lock().unwrap();
+            inner.clip_sent_to.insert(peer_id.to_string(), clip.hash.clone());
+            inner.last_clip = Some(info.clone());
+        }
+        let _ = app.emit("lan-clip-synced", &info);
+        emit_peers(app);
+    }
+}
+
+/// 反向拉取：刚打开软件或单向防火墙下主动向对端拉取最新剪贴板，自动替换本机剪贴板
+async fn pull_clip_from_peer<R: Runtime>(app: &AppHandle<R>, lan: &LanState, peer_id: &str) {
+    let Ok((eps, peer_name, trusted_pk, trusted)) = peer_candidate_endpoints(lan, peer_id) else {
+        return;
+    };
+    if !trusted || eps.is_empty() {
+        return;
+    }
+    let (id, self_name, self_port, last_pulled_hash) = {
+        let inner = lan.0.lock().unwrap();
+        if !inner.config.enabled || !inner.config.sync_clipboard {
+            return;
+        }
+        let Some(id) = inner.identity.clone() else { return };
+        let seen = inner
+            .clip_pulled_from
+            .get(peer_id)
+            .cloned()
+            .unwrap_or_else(|| inner.last_applied_clip_hash.clone());
+        (id, inner.config.device_name.clone(), inner.port, seen)
+    };
+    let (my_eph_sec, my_eph_pub) = lan_sync::new_ephemeral_keypair();
+    let my_eph_hex = hex_encode(&my_eph_pub);
+    let Ok(key) = id.signing_key() else { return };
+    let sig = sign_message(&key, &format!("clip_pull:{}:{my_eph_hex}", id.device_id));
+
+    let Ok((stream, connected_ip, connected_port)) = connect_peer_stream(&eps).await else {
+        return;
+    };
+    let _ = stream.set_nodelay(true);
+    let mut reader = BufReader::with_capacity(CHUNK_SIZE, stream);
+    let hdr = WireHeader {
+        op: "clip_pull".into(),
+        device_id: id.device_id.clone(),
+        target_device_id: peer_id.to_string(),
+        name: self_name,
+        os: current_os().into(),
+        port: self_port,
+        pubkey: id.pubkey_hex.clone(),
+        sig,
+        sha256: last_pulled_hash,
+        eph_pub: my_eph_hex.clone(),
+        ..empty_header()
+    };
+    if write_json_line(reader.get_mut(), &hdr).await.is_err() {
+        return;
+    }
+    let Ok(Ok(reply)) = tokio::time::timeout(Duration::from_secs(4), read_json_line::<_, WireReply>(&mut reader)).await else {
+        return;
+    };
+    if !reply.ok || !reply.accepted || reply.message != "clip" {
+        return;
+    }
+    if reply.pubkey != trusted_pk
+        || !verify_signature(
+            &trusted_pk,
+            &format!("clip_pull_reply:{}:{}:{my_eph_hex}", reply.device_id, reply.eph_pub),
+            &reply.sig,
+        )
+    {
+        return;
+    }
+    let Ok(peer_eph_arr): Result<[u8; 32], _> = hex_decode(&reply.eph_pub).and_then(|v| v.try_into().map_err(|_| String::new())) else {
+        return;
+    };
+    let session_key = lan_sync::derive_session_key(&my_eph_sec, peer_eph_arr, &id.pubkey_hex, &trusted_pk);
+    let Ok(ct) = tokio::time::timeout(Duration::from_secs(8), read_framed_bytes(&mut reader, MAX_CLIP_WIRE_BYTES)).await.unwrap_or(Err(String::new())) else {
+        return;
+    };
+    let Ok(plain) = lan_sync::decrypt_raw(&session_key, &ct) else { return };
+    let Ok(payload) = serde_json::from_slice::<ClipWirePayload>(&plain) else { return };
+    let ack = WireReply { ok: true, accepted: true, message: "ok".into(), ..empty_reply() };
+    let _ = write_json_line(reader.get_mut(), &ack).await;
+
+    let display_name = if reply.name.is_empty() { peer_name } else { reply.name.clone() };
+    record_peer_seen(
+        app,
+        lan,
+        reply.device_id,
+        display_name.clone(),
+        reply.os,
+        reply.pubkey,
+        connected_ip,
+        if reply.port > 0 { reply.port } else { connected_port },
+    );
+    let _ = apply_incoming_clip(app, lan, peer_id, &display_name, payload).await;
+}
+
+/// 后台无感通用剪贴板监视器：
+/// - 启动时先记录当前系统序号（不会把旧剪贴板误发给对方）；
+/// - 每 450ms 做一次 O(1) 序号比对，未变化时完全不触碰剪贴板；
+/// - 变化后仅读取文字/网址或截图（严格忽略文件），立刻加密推送给所有已配对设备，离线设备保留在内存待其上线自动补齐。
+async fn run_universal_clipboard_watcher<R: Runtime>(app: AppHandle<R>, lan: LanState) {
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let mut last_seq = tauri::async_runtime::spawn_blocking(universal_clip::os_clipboard_seq)
+        .await
+        .unwrap_or(0);
+    let mut last_local_hash = String::new();
+
+    loop {
+        tokio::time::sleep(Duration::from_millis(450)).await;
+
+        let (active, applied_seq) = {
+            let inner = lan.0.lock().unwrap();
+            (
+                inner.config.enabled && inner.config.sync_clipboard && !inner.trusted.is_empty(),
+                inner.last_applied_clip_seq,
+            )
+        };
+        if !active {
+            // 暂停期间同步更新基线序号，恢复开关时不会把暂停前复制的内容误发出去
+            if let Ok(seq) = tauri::async_runtime::spawn_blocking(universal_clip::os_clipboard_seq).await {
+                last_seq = seq;
+            }
+            continue;
+        }
+
+        let Ok(cur_seq) = tauri::async_runtime::spawn_blocking(universal_clip::os_clipboard_seq).await else {
+            continue;
+        };
+        if cur_seq == last_seq {
+            continue;
+        }
+        last_seq = cur_seq;
+        // 刚刚由远端写入引起的序号变化：跳过不回传
+        if applied_seq != 0 && cur_seq == applied_seq {
+            continue;
+        }
+
+        let Ok(Some(payload)) = tauri::async_runtime::spawn_blocking(universal_clip::read_local_clipboard).await else {
+            continue;
+        };
+        if payload.hash == last_local_hash {
+            continue;
+        }
+
+        let targets: Vec<String> = {
+            let mut inner = lan.0.lock().unwrap();
+            if !inner.config.enabled || !inner.config.sync_clipboard {
+                continue;
+            }
+            if inner.last_applied_clip_hash == payload.hash {
+                last_local_hash = payload.hash;
+                continue;
+            }
+            let stored = StoredClip {
+                kind: payload.kind.clone(),
+                hash: payload.hash.clone(),
+                ts: now_ms(),
+                preview: payload.preview.clone(),
+                data: payload.data.clone(),
+            };
+            inner.latest_local_clip = Some(stored);
+            inner.clip_sent_to.clear();
+            inner.trusted.keys().cloned().collect()
+        };
+        last_local_hash = payload.hash.clone();
+
+        let stored_for_push = {
+            let inner = lan.0.lock().unwrap();
+            inner.latest_local_clip.clone()
+        };
+        if let Some(clip) = stored_for_push {
+            for pid in targets {
+                let app_c = app.clone();
+                let lan_c = lan.clone();
+                let clip_c = clip.clone();
+                tauri::async_runtime::spawn(async move {
+                    push_clip_to_peer(&app_c, &lan_c, &pid, &clip_c).await;
+                });
+            }
+        }
     }
 }
 
